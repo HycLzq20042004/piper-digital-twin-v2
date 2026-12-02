@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PiPER 双臂仿真控制台</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body><header><div class="brand"><i></i><h1>PiPER <span>双臂仿真控制台</span></h1></div><div class="metrics">
+<strong id="state">连接中</strong><span id="mode">—</span><span>PhysX <b id="hz">—</b> Hz</span>
+<span>UDP 8301 / 8302 <b id="udp">— / —</b> Hz</span></div></header>
+<main><aside>
+<section><h2>仿真进程</h2><label>显示模式<select id="display"><option value="headless">Headless · 后台</option><option value="gui">GUI · 窗口</option></select></label>
+<label class="check"><input id="accept" type="checkbox">允许离线回放</label>
+<div class="row"><button id="start" class="primary">启动</button><button id="stop">停止</button><button id="restart">重启</button></div></section>
+<section><h2>轨迹回放 <small>49 Hz</small></h2><label>录制文件<select id="file"></select></label>
+<label>驱动方式<select id="mapping"><option value="right_only">仅右臂</option><option value="dual_mirror">双臂镜像</option></select></label>
+<label class="inline">回放速度 <output id="speedLabel">1.00×</output></label><input id="speed" aria-label="回放速度" type="range" min=".25" max="2" step=".25" value="1">
+<label class="check"><input type="checkbox" id="loop">循环回放</label>
+<div class="row"><button id="play" class="primary">播放</button><button id="pause">暂停</button><button id="end">停止</button></div>
+<progress id="progress" max="1" value="0"></progress><small id="position">0.0 s</small></section>
+<section><h2>场景控制</h2><div class="row"><button id="home">平滑回零</button><button id="reset">重置道具</button></div>
+<label>总览视角</label><div class="row" id="presets"><button data-value="front">正面</button><button data-value="side">侧面</button><button data-value="top">俯视</button><button data-value="iso">等轴</button></div>
+<label>画面模式</label><div class="row" id="modes"><button data-value="rgb">RGB</button><button data-value="depth">Depth</button></div></section>
+<div id="feedback" role="status"></div></aside>
+<div class="workspace"><div class="sectionTitle"><h2>实时相机</h2><small>RTX &nbsp; / &nbsp; 640 × 480</small></div><div id="views"></div>
+<div class="bottom"><section><h2>双臂遥测</h2><div class="scroll"><table><thead><tr><th rowspan="2">关节</th><th colspan="3">左臂</th><th colspan="3">右臂</th></tr><tr><th>实测</th><th>目标</th><th>误差</th><th>实测</th><th>目标</th><th>误差</th></tr></thead><tbody id="joints"></tbody></table></div></section>
+<section><h2>控制台日志</h2><pre tabindex="0" id="log"></pre></section></div></div></main></body></html>

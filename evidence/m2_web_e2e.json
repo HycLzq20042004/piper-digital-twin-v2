@@ -1,0 +1,308 @@
+{
+  "passed": true,
+  "started": "2026-12-02T17:12:52.404836+08:00",
+  "static_http": {
+    "/": 200,
+    "/app.js": 200,
+    "/style.css": 200
+  },
+  "offline_frame": {
+    "bytes": 6023,
+    "width": 640,
+    "height": 480,
+    "stddev": 3.35,
+    "frame": "offline",
+    "mode": "offline"
+  },
+  "recordings": 29,
+  "ready_s": 18.5,
+  "rgb": {
+    "overview": {
+      "bytes": 19717,
+      "width": 640,
+      "height": 480,
+      "stddev": 54.95,
+      "frame": "3",
+      "mode": "rgb"
+    },
+    "head": {
+      "bytes": 12479,
+      "width": 640,
+      "height": 480,
+      "stddev": 43.5,
+      "frame": "3",
+      "mode": "rgb"
+    },
+    "left_wrist": {
+      "bytes": 13675,
+      "width": 640,
+      "height": 480,
+      "stddev": 58.37,
+      "frame": "3",
+      "mode": "rgb"
+    },
+    "right_wrist": {
+      "bytes": 13801,
+      "width": 640,
+      "height": 480,
+      "stddev": 60.44,
+      "frame": "4",
+      "mode": "rgb"
+    }
+  },
+  "presets": [
+    "front",
+    "side",
+    "top",
+    "iso"
+  ],
+  "depth": {
+    "overview": {
+      "bytes": 21938,
+      "width": 640,
+      "height": 480,
+      "stddev": 88.09,
+      "frame": "22",
+      "mode": "depth"
+    },
+    "head": {
+      "bytes": 11658,
+      "width": 640,
+      "height": 480,
+      "stddev": 98.26,
+      "frame": "22",
+      "mode": "depth"
+    },
+    "left_wrist": {
+      "bytes": 12218,
+      "width": 640,
+      "height": 480,
+      "stddev": 108.83,
+      "frame": "22",
+      "mode": "depth"
+    },
+    "right_wrist": {
+      "bytes": 12330,
+      "width": 640,
+      "height": 480,
+      "stddev": 108.74,
+      "frame": "22",
+      "mode": "depth"
+    }
+  },
+  "dual_mirror": {
+    "file": "grasp-right-20261103-213453.jsonl",
+    "seconds": 5.04,
+    "telemetry_hz": 20.62,
+    "physics_hz": 120,
+    "udp_hz": {
+      "left": 49,
+      "right": 49
+    },
+    "measured_travel_rad": {
+      "left": 0.10755851623616763,
+      "right": 0.10757587346233777
+    }
+  },
+  "concurrent_mjpeg": {
+    "overview": {
+      "frames": 85,
+      "fps": 16.59
+    },
+    "head": {
+      "frames": 84,
+      "fps": 16.58
+    },
+    "left_wrist": {
+      "frames": 85,
+      "fps": 16.64
+    },
+    "right_wrist": {
+      "frames": 85,
+      "fps": 16.7
+    }
+  },
+  "smooth_home": {
+    "samples": 88,
+    "max_abs_rad": {
+      "left": 0.004206100013107061,
+      "right": 0.004206100478768349
+    },
+    "state": "complete"
+  },
+  "reset_props": {
+    "RedCube": {
+      "position": [
+        0.6200000047683716,
+        -0.20000000298023224,
+        0.7754999995231628
+      ],
+      "orientation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "linear": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "TestBall": {
+      "position": [
+        0.6200000047683716,
+        0.20000000298023224,
+        0.7705000042915344
+      ],
+      "orientation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "linear": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "GreenBucket": {
+      "position": [
+        0.7200000286102295,
+        0.0,
+        0.7505000233650208
+      ],
+      "orientation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "linear": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "angular": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "right_only_2x": {
+    "udp_hz": {
+      "left": 0,
+      "right": 100
+    },
+    "left_target": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "gui_restart": {
+    "ready_s": 21.54,
+    "overview": {
+      "bytes": 19707,
+      "width": 640,
+      "height": 480,
+      "stddev": 54.93,
+      "frame": "3",
+      "mode": "rgb"
+    },
+    "replay_rejected": true
+  },
+  "cleanup": {
+    "owned_pids": [
+      5600,
+      6848,
+      7304,
+      9300,
+      15808,
+      16112,
+      16960,
+      17288,
+      17424,
+      18516,
+      20844,
+      31416,
+      32616,
+      37560,
+      45400,
+      54692,
+      56944,
+      59504,
+      60396,
+      62144,
+      67940,
+      68636,
+      69144,
+      69692,
+      69764,
+      69792,
+      70172,
+      70256,
+      70816,
+      71748,
+      71772,
+      72784,
+      74612,
+      74652,
+      76940,
+      76956,
+      76960,
+      77024,
+      77332,
+      77912,
+      78556,
+      79304,
+      79328,
+      79472,
+      79636,
+      80568,
+      81032,
+      81416,
+      81668,
+      82344,
+      82656,
+      82748,
+      83332,
+      83600,
+      83632,
+      84376,
+      84620,
+      84756,
+      84772,
+      84984,
+      85008,
+      85212,
+      85392,
+      86176,
+      86200,
+      87088,
+      88152,
+      88200,
+      88496,
+      88668
+    ],
+    "residual_pids": [],
+    "gateway_exit": 0
+  },
+  "evidence_unchanged": true
+}
