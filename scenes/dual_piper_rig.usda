@@ -4,8 +4,8 @@
         double arm_spacing_m = 0.6
         string coordinate_frame = "REP-103"
         string piper_asset_sha256 = "dc5a57e1348e0f43885ff0396674ced5d2f4b2d3be16ad84dc55449d2b33853e"
-        string purpose = "Workstation rig + dual full-physics PiPER arms (/World/LeftArm, /World/RightArm) + 3 reserved camera mount Xforms."
-        string schema = "piper-digital-twin-rig-v2"
+        string purpose = "Cobot Magic Tracer2 chassis + front WorkTable + dual full-physics PiPER arms (/World/LeftArm, /World/RightArm) + 3 camera mount Xforms."
+        string schema = "piper-digital-twin-rig-v2-mobile"
     }
     defaultPrim = "World"
     endTimeCode = 3600
@@ -21,22 +21,40 @@ def Xform "World"
         prepend references = @./workstation_rig.usda@
     )
     {
-        over "Gantry"
+        over "CobotMagicChassis"
         {
-            def Xform "HeadCameraMount" (
-                customData = {
-                    bool calibrated = 0
-                    string camera_name = "head_camera"
-                    string hardware_model = "DC1"
-                    string intrinsics_json = '{"rgb": {"resolution_wh": [640, 480], "fx": 489.0846707498837, "fy": 488.71922931662675, "cx": 317.65991146687884, "cy": 210.12493481002448, "distortion_model": "opencvPinhole", "distortion_k1_k2_p1_p2_k3": [0.10831051727258434, -0.26457336154702016, 0.0002732286911649347, -0.0014337877872859308, 0.19762837032428712], "clipping_range_m": [0.01, 20.0]}, "depth": {"resolution_wh": [640, 400], "fx": 476.9180908203125, "fy": 476.9180908203125, "cx": 321.1622314453125, "cy": 198.07241821289062, "distortion_k1_k2_p1_p2_k3": [0.0, 0.0, 0.0, 0.0, 0.0], "baseline_to_rgb_xyz_m": [-0.029977628707885742, 0.00021935606002807618, -0.0001848243772983551]}}'
-                    string role = "front"
-                    string serial = "CC1T35300NZ"
-                }
-            )
+            over "Geometry"
             {
-                quatd xformOp:orient = (0.677649, 0.20197, 0.20197, 0.677649)
-                double3 xformOp:translate = (0.5, 0, 1.938)
-                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                over "footprint"
+                {
+                    over "body_Link"
+                    {
+                        over "camera_stand_1_Link"
+                        {
+                            over "camera_stand_2_Link"
+                            {
+                                over "mid_camera_link"
+                                {
+                                    def Xform "HeadCameraMount" (
+                                        customData = {
+                                            bool calibrated = 0
+                                            string camera_name = "head_camera"
+                                            string hardware_model = "DC1"
+                                            string intrinsics_json = '{"rgb": {"resolution_wh": [640, 480], "fx": 489.0846707498837, "fy": 488.71922931662675, "cx": 317.65991146687884, "cy": 210.12493481002448, "distortion_model": "opencvPinhole", "distortion_k1_k2_p1_p2_k3": [0.10831051727258434, -0.26457336154702016, 0.0002732286911649347, -0.0014337877872859308, 0.19762837032428712], "clipping_range_m": [0.01, 20.0]}, "depth": {"resolution_wh": [640, 400], "fx": 476.9180908203125, "fy": 476.9180908203125, "cx": 321.1622314453125, "cy": 198.07241821289062, "distortion_k1_k2_p1_p2_k3": [0.0, 0.0, 0.0, 0.0, 0.0], "baseline_to_rgb_xyz_m": [-0.029977628707885742, 0.00021935606002807618, -0.0001848243772983551]}}'
+                                            string role = "front"
+                                            string serial = "CC1T35300NZ"
+                                        }
+                                    )
+                                    {
+                                        quatd xformOp:orient = (0.5, 0.5, -0.5, -0.5)
+                                        double3 xformOp:translate = (0.022, 0, 0)
+                                        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -46,7 +64,7 @@ def Xform "World"
     )
     {
         quatd xformOp:orient = (1, 0, 0, 0)
-        double3 xformOp:translate = (-0.45, 0.3, 0.788)
+        double3 xformOp:translate = (0.23875, 0.3, 0.775)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
 
         over "joints"
@@ -167,8 +185,8 @@ def Xform "World"
                 }
             )
             {
-                quatd xformOp:orient = (0.287137, -0.039081, 0.948348, 0.129076)
-                double3 xformOp:translate = (0.08, 0.04, 0.025)
+                quatd xformOp:orient = (0.123113, 0.696307, -0.696307, -0.123113)
+                double3 xformOp:translate = (-0.072, 0.012, 0.02)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
             }
         }
@@ -179,7 +197,7 @@ def Xform "World"
     )
     {
         quatd xformOp:orient = (1, 0, 0, 0)
-        double3 xformOp:translate = (-0.45, -0.3, 0.788)
+        double3 xformOp:translate = (0.23875, -0.3, 0.775)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
 
         over "joints"
@@ -300,8 +318,8 @@ def Xform "World"
                 }
             )
             {
-                quatd xformOp:orient = (0.287137, -0.039081, 0.948348, 0.129076)
-                double3 xformOp:translate = (0.08, 0.04, 0.025)
+                quatd xformOp:orient = (0.123113, 0.696307, -0.696307, -0.123113)
+                double3 xformOp:translate = (-0.072, 0.012, 0.02)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
             }
         }

@@ -1,17 +1,19 @@
-"""Read-only M1 headless verification for PiPER Digital Twin v2.
+"""Read-only M1.5 headless verification for PiPER Digital Twin v2 (Cobot Magic Tracer2 mobile workstation).
 
 Run with Isaac Sim 6.2 Python:
     D:\\IsaacSim\\6.2.0\\python.bat scripts\\verify_m1_stage.py
 
 Strictly read-only: never modifies scenes/, assets/, or config/.
 Checks:
-  1. Zero absolute drive-letter paths (C:/, D:/, etc.) in scenes/*.usda and zero unresolved USD references.
-  2. /World/LeftArm and /World/RightArm both have PhysicsArticulationRootAPI, 8 drivable joints (J1-J6 + J7/J8),
-     and measured base-link spacing matches config/rig_config.yaml within 1.0 mm (REP-103: Left +Y, Right -Y).
-  3. All required workstation structures (Table Top/Legs/Beams, OfficialV2Stand, Gantry) and test props
-     (RedCube, TestBall, GreenBucket) have PhysicsCollisionAPI enabled; 3 camera mounts exist with calibrated=False.
-  4. 60 real PhysX steps (0.50 s at 120 Hz) in headless Isaac Sim 6.2 confirm arms and props stay stable on the
-     table without penetration, falling, or flying away.
+  1. Zero absolute drive-letter paths (C:/, D:/) in scenes/*.usda, zero unresolved USD references,
+     zero composition errors, and zero external dependencies in assets/workstation/cobot_magic_tracer2_body.usd.
+  2. /World/LeftArm & /World/RightArm match exact official Cobot Magic coordinates (+0.23875, +-0.300, +0.775)
+     within 1.0 mm, have PhysicsArticulationRootAPI + 8 drivable joints (J1-J8), and 3 camera mounts exist
+     (HeadCameraMount under mid_camera_link at lifted/pitched pose, Left/Right wrist mounts, calibrated=False).
+  3. All 46 required colliders (GroundPlane, Tracer2 chassis/wheels/body/camera stand, front WorkTable Top/Legs/Beams,
+     RedCube, TestBall, GreenBucket) have PhysicsCollisionAPI enabled, and chassis vs front WorkTable have positive X clearance.
+  4. 60 real PhysX steps (0.50 s at 120 Hz) in headless Isaac Sim 6.2 confirm parked chassis, camera stand, dual arms,
+     and all 3 props on the front table remain completely stable without penetration, falling, or flying away.
 """
 
 from __future__ import annotations
@@ -21,7 +23,6 @@ import hashlib
 import json
 import math
 import re
-import sys
 import time
 from pathlib import Path
 
@@ -62,13 +63,21 @@ def main() -> int:
     args, _ = parser.parse_known_args()
 
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
-    expected_spacing = float(cfg["arms"]["spacing_m"])
-    table_top_z = float(cfg["workstation"]["table"]["top_z_m"])
+    ch_cfg = cfg["robot_chassis"]
+    arms_cfg = cfg["arms"]
+    tbl_cfg = cfg["work_table"]
+
+    expected_spacing = float(arms_cfg["spacing_m"])
+    table_top_z = float(tbl_cfg["top_z_m"])
+    ch_pos = [float(v) for v in ch_cfg["parked_pose_xyz_m"]]
+    expected_left_xyz = [ch_pos[0] + float(arms_cfg["base_x_m"]), ch_pos[1] + expected_spacing / 2.0, ch_pos[2] + float(arms_cfg["base_z_m"])]
+    expected_right_xyz = [ch_pos[0] + float(arms_cfg["base_x_m"]), ch_pos[1] - expected_spacing / 2.0, ch_pos[2] + float(arms_cfg["base_z_m"])]
 
     # Pre-Kit static file checks
-    piper_path = (SCENES_DIR / cfg["arms"]["asset_rel_path"]).resolve()
+    piper_path = (SCENES_DIR / arms_cfg["asset_rel_path"]).resolve()
     piper_sha = sha256_file(piper_path)
-    sha_ok = piper_sha == cfg["arms"]["expected_asset_sha256"].lower()
+    sha_ok = piper_sha == arms_cfg["expected_asset_sha256"].lower()
+    chassis_path = (SCENES_DIR / ch_cfg["asset_rel_path"]).resolve()
     no_abs_ok, abs_violations = check_usda_text_no_abs_paths()
 
     from isaacsim import SimulationApp
@@ -84,6 +93,12 @@ def main() -> int:
         from pxr import Sdf, Usd, UsdGeom, UsdPhysics
 
         t0 = time.perf_counter()
+
+        # Verify standalone chassis USD has zero external asset dependencies
+        ch_layer = Sdf.Layer.FindOrOpen(str(chassis_path))
+        chassis_ext_refs = [r for r in (ch_layer.GetExternalReferences() if ch_layer else []) if r]
+        chassis_self_contained = (ch_layer is not None) and (len(chassis_ext_refs) == 0)
+
         ctx = omni.usd.get_context()
         ok_open = ctx.open_stage(str(MAIN_STAGE))
         if not ok_open:
@@ -154,14 +169,17 @@ def main() -> int:
 
         inspect_layer(stage.GetRootLayer(), set())
         comp_errors = [str(e) for e in stage.GetCompositionErrors()]
-        check1_pass = no_abs_ok and not abs_ref_paths and not unresolved_refs and not comp_errors
+        check1_pass = no_abs_ok and not abs_ref_paths and not unresolved_refs and not comp_errors and chassis_self_contained
 
         # ------------------------------------------------------------------
-        # CHECK 2: Dual arms ArticulationRoot, 8 drivable joints, base spacing, camera mounts
+        # CHECK 2: Dual arms ArticulationRoot, 8 drivable joints, exact official coords, camera mounts
         # ------------------------------------------------------------------
         arm_details: dict[str, dict] = {}
         xcache = UsdGeom.XformCache(Usd.TimeCode.Default())
-        for side, arm_path in (("left", "/World/LeftArm"), ("right", "/World/RightArm")):
+        for side, arm_path, exp_xyz in (
+            ("left", "/World/LeftArm", expected_left_xyz),
+            ("right", "/World/RightArm", expected_right_xyz),
+        ):
             arm_prim = stage.GetPrimAtPath(arm_path)
             if not arm_prim.IsValid():
                 raise RuntimeError(f"Missing arm prim: {arm_path}")
@@ -176,24 +194,21 @@ def main() -> int:
                 if jp.IsValid() and jp.HasAPI(UsdPhysics.DriveAPI, drive_type):
                     drv = UsdPhysics.DriveAPI.Get(jp, drive_type)
                     stiff = drv.GetStiffnessAttr().Get() or 0.0
-                    damp = drv.GetDampingAttr().Get() or 0.0
                     fmax = drv.GetMaxForceAttr().Get() or 0.0
                     if stiff > 0.0 and fmax > 0.0:
-                        drivable_joints.append({
-                            "name": f"joint{j}",
-                            "drive": drive_type,
-                            "stiffness_usd": round(float(stiff), 4),
-                            "damping_usd": round(float(damp), 4),
-                            "max_force": float(fmax),
-                        })
+                        drivable_joints.append(f"joint{j}")
             base_prim = stage.GetPrimAtPath(f"{arm_path}/base_link")
             base_world = xcache.GetLocalToWorldTransform(base_prim).ExtractTranslation()
+            actual_xyz = [round(float(base_world[k]), 6) for k in range(3)]
+            coord_err_mm = float(np.linalg.norm(np.array(actual_xyz) - np.array(exp_xyz))) * 1000.0
             arm_details[side] = {
                 "prim_path": arm_path,
                 "articulation_roots": art_roots,
                 "drivable_joint_count": len(drivable_joints),
-                "drivable_joints": [j["name"] for j in drivable_joints],
-                "usd_base_world_m": [round(float(base_world[k]), 6) for k in range(3)],
+                "drivable_joints": drivable_joints,
+                "expected_base_world_m": [round(v, 6) for v in exp_xyz],
+                "usd_base_world_m": actual_xyz,
+                "coord_error_mm": round(coord_err_mm, 4),
             }
 
         l_pos = np.array(arm_details["left"]["usd_base_world_m"], dtype=float)
@@ -206,41 +221,67 @@ def main() -> int:
         for cname, ccfg in cfg["cameras"].items():
             mpath = f"{ccfg['parent_prim_path']}/{ccfg['mount_prim_name']}"
             mprim = stage.GetPrimAtPath(mpath)
+            world_xyz = None
+            if mprim.IsValid():
+                wt = xcache.GetLocalToWorldTransform(mprim).ExtractTranslation()
+                world_xyz = [round(float(wt[k]), 5) for k in range(3)]
             cam_mounts[cname] = {
                 "prim_path": mpath,
                 "valid": bool(mprim.IsValid()),
+                "world_xyz_m": world_xyz,
                 "calibrated": mprim.GetCustomDataByKey("calibrated") if mprim.IsValid() else None,
                 "serial": mprim.GetCustomDataByKey("serial") if mprim.IsValid() else None,
             }
 
         check2_pass = (
-            all(len(d["articulation_roots"]) >= 1 and d["drivable_joint_count"] == 8 for d in arm_details.values())
+            all(
+                len(d["articulation_roots"]) >= 1
+                and d["drivable_joint_count"] == 8
+                and d["coord_error_mm"] < 1.0
+                for d in arm_details.values()
+            )
             and spacing_err_mm < 1.0
             and rep103_ok
             and all(m["valid"] and m["calibrated"] is False for m in cam_mounts.values())
         )
 
         # ------------------------------------------------------------------
-        # CHECK 3: Colliders on Table (Top/Legs/Beams), Stand, Gantry, Props
+        # CHECK 3: Colliders on Chassis, Camera Stand, Front WorkTable, Props + Zero Initial Penetration
         # ------------------------------------------------------------------
+        ch_root = ch_cfg["prim_path"]
         required_colliders = [
             "/World/WorkstationRig/GroundPlane/CollisionPlane",
-            "/World/WorkstationRig/Table/Top",
-            "/World/WorkstationRig/Table/Leg_FL",
-            "/World/WorkstationRig/Table/Leg_FR",
-            "/World/WorkstationRig/Table/Leg_RL",
-            "/World/WorkstationRig/Table/Leg_RR",
-            "/World/WorkstationRig/Table/Beam_Front",
-            "/World/WorkstationRig/Table/Beam_Rear",
-            "/World/WorkstationRig/Table/Beam_Left",
-            "/World/WorkstationRig/Table/Beam_Right",
-            "/World/WorkstationRig/OfficialV2Stand/Frame",
-            "/World/WorkstationRig/OfficialV2Stand/CameraBracket",
-            "/World/WorkstationRig/Gantry/Upright_Left",
-            "/World/WorkstationRig/Gantry/Upright_Right",
-            "/World/WorkstationRig/Gantry/Crossbar_Rear",
-            "/World/WorkstationRig/Gantry/OverheadBoom",
-            "/World/WorkstationRig/Gantry/HeadCameraPlate",
+            # Tracer2 chassis, wheels & casters
+            f"{ch_root}/Geometry/footprint/base_link/base_link",
+            f"{ch_root}/Geometry/footprint/base_link/right_link/right_link_1",
+            f"{ch_root}/Geometry/footprint/base_link/left_Link/left_Link_1",
+            f"{ch_root}/Geometry/footprint/base_link/right_front_link/right_front_link_1",
+            f"{ch_root}/Geometry/footprint/base_link/right_rear_link/right_rear_link_1",
+            f"{ch_root}/Geometry/footprint/base_link/left_front_link/left_front_link_1",
+            f"{ch_root}/Geometry/footprint/base_link/left_rear_link/left_rear_link_1",
+            # Cobot Magic body_v2 7 exact box colliders
+            f"{ch_root}/Geometry/footprint/body_Link/body_col_LowerHousing",
+            f"{ch_root}/Geometry/footprint/body_Link/body_col_MidColumn",
+            f"{ch_root}/Geometry/footprint/body_Link/body_col_SlaveArmShelf",
+            f"{ch_root}/Geometry/footprint/body_Link/body_col_CenterConsoleTop",
+            f"{ch_root}/Geometry/footprint/body_Link/body_col_RearMasterShelf",
+            f"{ch_root}/Geometry/footprint/body_Link/body_col_CameraMast",
+            f"{ch_root}/Geometry/footprint/body_Link/body_col_TopDisplayMount",
+            # Front lift/tilt camera stand & mid_camera_link
+            f"{ch_root}/Geometry/footprint/body_Link/camera_stand_1_Link/camera_stand_1_1",
+            f"{ch_root}/Geometry/footprint/body_Link/camera_stand_1_Link/camera_stand_2_Link/camera_stand_2_1",
+            f"{ch_root}/Geometry/footprint/body_Link/camera_stand_1_Link/camera_stand_2_Link/mid_camera_link/box",
+            # Front WorkTable (Top + 4 Legs + 4 Beams)
+            "/World/WorkstationRig/WorkTable/Top",
+            "/World/WorkstationRig/WorkTable/Leg_FL",
+            "/World/WorkstationRig/WorkTable/Leg_FR",
+            "/World/WorkstationRig/WorkTable/Leg_RL",
+            "/World/WorkstationRig/WorkTable/Leg_RR",
+            "/World/WorkstationRig/WorkTable/Beam_Front",
+            "/World/WorkstationRig/WorkTable/Beam_Rear",
+            "/World/WorkstationRig/WorkTable/Beam_Left",
+            "/World/WorkstationRig/WorkTable/Beam_Right",
+            # Test props
             "/World/Environment/Props/RedCube",
             "/World/Environment/Props/TestBall",
             "/World/Environment/Props/GreenBucket/Bottom",
@@ -259,11 +300,28 @@ def main() -> int:
             if en is False:
                 missing_colliders.append(f"{cpath} (collisionEnabled=False)")
 
+        # Compute world AABBs to prove zero initial penetration between CobotMagicChassis and WorkTable
+        bbox_cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render])
+        ch_rng = bbox_cache.ComputeWorldBound(stage.GetPrimAtPath(ch_root)).ComputeAlignedRange()
+        tbl_rng = bbox_cache.ComputeWorldBound(stage.GetPrimAtPath("/World/WorkstationRig/WorkTable")).ComputeAlignedRange()
+        ch_max_x = float(ch_rng.GetMax()[0])
+        tbl_min_x = float(tbl_rng.GetMin()[0])
+        chassis_table_clearance_m = tbl_min_x - ch_max_x
+        no_chassis_table_overlap = chassis_table_clearance_m > 0.05
+
+        check3_pass = (not missing_colliders) and no_chassis_table_overlap
+
         # ------------------------------------------------------------------
         # CHECK 4: 60 real PhysX steps (0.50 s at 120 Hz) stability verification
         # ------------------------------------------------------------------
         arms_view = Articulation(["/World/LeftArm", "/World/RightArm"])
         base_links = RigidPrim(["/World/LeftArm/base_link", "/World/RightArm/base_link"])
+        chassis_tracked_paths = [
+            f"{ch_root}/Geometry/footprint/base_link",
+            f"{ch_root}/Geometry/footprint/body_Link",
+            f"{ch_root}/Geometry/footprint/body_Link/camera_stand_1_Link/camera_stand_2_Link/mid_camera_link",
+        ]
+        chassis_view = RigidPrim(chassis_tracked_paths)
         prop_paths = [
             "/World/Environment/Props/RedCube",
             "/World/Environment/Props/TestBall",
@@ -283,8 +341,10 @@ def main() -> int:
         timeline = omni.timeline.get_timeline_interface()
         timeline.play()
 
-        # Wait for first physics initialization tick
+        # First physics initialization tick
         app.update()
+        init_chassis_pos, _ = chassis_view.get_world_poses()
+        init_chassis_pos = init_chassis_pos.numpy().copy()
         init_base_pos, _ = base_links.get_world_poses()
         init_base_pos = init_base_pos.numpy().copy()
         init_prop_pos, _ = props_view.get_world_poses()
@@ -298,11 +358,15 @@ def main() -> int:
             app.update()
             updates += 1
 
+        final_chassis_pos, _ = chassis_view.get_world_poses()
+        final_chassis_pos = final_chassis_pos.numpy().copy()
+        ch_lin_vel, _ = chassis_view.get_velocities()
+        ch_lin_vel = ch_lin_vel.numpy().copy()
         final_base_pos, _ = base_links.get_world_poses()
         final_base_pos = final_base_pos.numpy().copy()
         final_prop_pos, _ = props_view.get_world_poses()
         final_prop_pos = final_prop_pos.numpy().copy()
-        prop_lin_vel, prop_ang_vel = props_view.get_velocities()
+        prop_lin_vel, _ = props_view.get_velocities()
         prop_lin_vel = prop_lin_vel.numpy().copy()
         final_dof_pos = arms_view.get_dof_positions().numpy().copy()
         final_dof_vel = arms_view.get_dof_velocities().numpy().copy()
@@ -310,17 +374,37 @@ def main() -> int:
         sub = None
         timeline.stop()
 
+        # Chassis & camera stand stability
+        chassis_report = {}
+        chassis_stable = True
+        for idx, (label, max_drift_allow_mm) in enumerate((
+            ("tracer2_base_link", 1.0),
+            ("cobot_body_Link", 1.0),
+            ("mid_camera_link", 3.0),
+        )):
+            drift_mm = float(np.linalg.norm(final_chassis_pos[idx] - init_chassis_pos[idx])) * 1000.0
+            speed = float(np.linalg.norm(ch_lin_vel[idx]))
+            ok = (drift_mm < max_drift_allow_mm) and (speed < 0.02)
+            if not ok:
+                chassis_stable = False
+            chassis_report[label] = {
+                "init_pos_m": [round(float(x), 5) for x in init_chassis_pos[idx]],
+                "final_pos_m": [round(float(x), 5) for x in final_chassis_pos[idx]],
+                "drift_mm": round(drift_mm, 4),
+                "final_speed_m_s": round(speed, 5),
+                "stable": ok,
+            }
+
         phys_spacing = float(np.linalg.norm(final_base_pos[0] - final_base_pos[1]))
         phys_spacing_err_mm = abs(phys_spacing - expected_spacing) * 1000.0
         base_drift_mm = float(np.max(np.linalg.norm(final_base_pos - init_base_pos, axis=1))) * 1000.0
         max_joint_drift = float(np.max(np.abs(final_dof_pos - init_dof_pos)))
         max_joint_speed = float(np.max(np.abs(final_dof_vel)))
 
-        # Expected bottom Z offset from prim origin for each prop
         prop_half_h = [
             float(cfg["props"]["red_cube"]["size_xyz_m"][2]) / 2.0,
             float(cfg["props"]["test_ball"]["radius_m"]),
-            0.0,  # GreenBucket origin is at its base
+            0.0,
         ]
         prop_report = {}
         props_stable = True
@@ -350,9 +434,8 @@ def main() -> int:
             and max_joint_drift < 0.15
             and max_joint_speed < 0.5
         )
-        check3_4_pass = (not missing_colliders) and (step_count >= args.steps) and arms_stable and props_stable
-
-        overall = sha_ok and check1_pass and check2_pass and check3_4_pass
+        check4_pass = (step_count >= args.steps) and chassis_stable and arms_stable and props_stable
+        overall = sha_ok and check1_pass and check2_pass and check3_pass and check4_pass
 
         summary = {
             "overall_pass": overall,
@@ -368,6 +451,8 @@ def main() -> int:
                 "checked_references": checked_refs,
                 "unresolved_references": unresolved_refs,
                 "composition_errors": comp_errors,
+                "chassis_usd_self_contained": chassis_self_contained,
+                "chassis_usd_external_refs": chassis_ext_refs,
             },
             "check2_arms_and_cameras": {
                 "pass": check2_pass,
@@ -378,15 +463,21 @@ def main() -> int:
                 "arms": arm_details,
                 "camera_mounts": cam_mounts,
             },
-            "check3_colliders": {
-                "pass": not missing_colliders,
+            "check3_colliders_and_clearance": {
+                "pass": check3_pass,
                 "checked_count": len(required_colliders),
                 "missing_or_disabled": missing_colliders,
+                "chassis_world_x_bounds_m": [round(float(ch_rng.GetMin()[0]), 4), round(ch_max_x, 4)],
+                "table_world_x_bounds_m": [round(tbl_min_x, 4), round(float(tbl_rng.GetMax()[0]), 4)],
+                "chassis_to_table_x_clearance_m": round(chassis_table_clearance_m, 4),
+                "no_chassis_table_overlap": no_chassis_table_overlap,
             },
             "check4_physics_60_steps": {
-                "pass": (step_count >= args.steps) and arms_stable and props_stable,
+                "pass": check4_pass,
                 "physics_steps_executed": step_count,
                 "simulated_time_s": round(sim_time_s, 4),
+                "chassis_stable": chassis_stable,
+                "chassis": chassis_report,
                 "articulation_dof_names": init_dof_names,
                 "phys_measured_spacing_m": round(phys_spacing, 6),
                 "phys_spacing_error_mm": round(phys_spacing_err_mm, 4),

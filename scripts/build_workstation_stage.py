@@ -1,7 +1,12 @@
-"""Build modular layered USD stages for PiPER Digital Twin v2 from config/rig_config.yaml.
+"""Build modular layered USD stages for PiPER Digital Twin v2 (Cobot Magic Tracer2 mobile workstation).
 
-Strictly uses relative USD references only (zero drive-letter absolute paths).
-Re-runnable and deterministic:
+Reads config/rig_config.yaml and generates 4 relative-reference-only USD layers under scenes/:
+  1. scenes/workstation_rig.usda    - GroundPlane + parked Cobot Magic Tracer2 chassis (+ lift/tilt camera stand) + front WorkTable (all with CollisionAPI)
+  2. scenes/dual_piper_rig.usda     - References workstation_rig.usda + mounts /World/LeftArm & /World/RightArm (full-physics piper.usdc) + 3 camera mount Xforms
+  3. scenes/environment_props.usda  - Soft uniform lab lighting + matte tabletop physics material + 3 test props (RedCube, TestBall, GreenBucket)
+  4. scenes/main_digital_twin.usda  - Top-level stage assembling all layers via relative USD references only (zero drive-letter paths)
+
+Run with Isaac Sim 6.2 Python:
     D:\\IsaacSim\\6.2.0\\python.bat scripts\\build_workstation_stage.py
 """
 
@@ -63,6 +68,10 @@ from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = PROJECT_ROOT / "config" / "rig_config.yaml"
 SCENES_DIR = PROJECT_ROOT / "scenes"
+
+# Official URDF nominal zero origins for the camera stand joints
+CAMERA_STAND_1_BASE_XYZ = (0.18, 0.0, 0.87)
+CAMERA_STAND_2_BASE_XYZ = (0.043, 0.0, -0.002)
 
 
 def sha256_file(path: Path) -> str:
@@ -185,11 +194,19 @@ def define_convex_cube_mesh(
 def build_workstation_rig(cfg: dict) -> Path:
     out = SCENES_DIR / "workstation_rig.usda"
     phys = cfg["physics"]
-    ws = cfg["workstation"]
-    tbl = ws["table"]
-    std = ws["official_stand"]
-    gnt = ws["gantry"]
+    ch = cfg["robot_chassis"]
+    tbl = cfg["work_table"]
     co, ro = phys["contact_offset_m"], phys["rest_offset_m"]
+
+    lift_m = float(ch["camera_lift_m"])
+    lift_lo, lift_hi = [float(v) for v in ch["camera_lift_limits_m"]]
+    if not (lift_lo - 1e-6 <= lift_m <= lift_hi + 1e-6):
+        raise ValueError(f"camera_lift_m={lift_m} outside limits [{lift_lo}, {lift_hi}]")
+
+    pitch_rad = float(ch["camera_pitch_rad"])
+    pitch_lo, pitch_hi = [float(v) for v in ch["camera_pitch_limits_rad"]]
+    if not (pitch_lo - 1e-6 <= pitch_rad <= pitch_hi + 1e-6):
+        raise ValueError(f"camera_pitch_rad={pitch_rad} outside limits [{pitch_lo}, {pitch_hi}]")
 
     stage = new_usda_stage(
         out,
@@ -198,8 +215,10 @@ def build_workstation_rig(cfg: dict) -> Path:
         custom_data={
             "schema": cfg["schema"],
             "coordinate_frame": cfg["coordinate_frame"],
-            "as_built_calibrated": bool(ws["as_built_calibrated"]),
-            "purpose": "Modular REP-103 workstation: ground, table (with 4 legs + 4 beams colliders), OfficialV2Stand, and 4040 aluminum camera gantry.",
+            "fix_base": bool(ch["fix_base"]),
+            "camera_lift_m": lift_m,
+            "camera_pitch_rad": pitch_rad,
+            "purpose": "REP-103 GroundPlane + parked official Cobot Magic Tracer2 chassis (stripped of 4 arms) + front WorkTable with full colliders.",
         },
     )
 
@@ -221,9 +240,6 @@ def build_workstation_rig(cfg: dict) -> Path:
     mat_frame = create_matte_physics_material(
         stage, "/WorkstationRig/Materials/TableFrameMaterial", tbl["frame_color_rgb"], roughness=0.55, metallic=0.45
     )
-    mat_alu = create_matte_physics_material(
-        stage, "/WorkstationRig/Materials/AluminumProfileMaterial", gnt["color_rgb"], roughness=0.42, metallic=0.75
-    )
 
     # 1. GroundPlane at Z = 0
     UsdGeom.Xform.Define(stage, "/WorkstationRig/GroundPlane")
@@ -240,85 +256,101 @@ def build_workstation_rig(cfg: dict) -> Path:
     gplane.CreatePurposeAttr("guide")
     apply_collision_and_material(gplane.GetPrim(), mat_floor, co, ro)
 
-    # 2. Table: Top + 4 Legs + 4 Under-table Beams (ALL with CollisionAPI)
-    UsdGeom.Xform.Define(stage, "/WorkstationRig/Table")
+    # 2. Official Cobot Magic Tracer2 Chassis (relative reference to self-contained binary USD)
+    chassis_local = "/WorkstationRig/CobotMagicChassis"
+    ch_xf = UsdGeom.Xform.Define(stage, chassis_local)
+    ch_prim = ch_xf.GetPrim()
+    ch_prim.GetReferences().AddReference(ch["asset_rel_path"])
+    ch_xf.ClearXformOpOrder()
+    ch_pos = [float(v) for v in ch["parked_pose_xyz_m"]]
+    qw, qx, qy, qz = [float(v) for v in ch["parked_orientation_quat_wxyz"]]
+    ch_xf.AddTranslateOp().Set(Gf.Vec3d(*ch_pos))
+    ch_xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(qw, Gf.Vec3d(qx, qy, qz)))
+    ch_prim.SetCustomDataByKey("fix_base", bool(ch["fix_base"]))
+    ch_prim.SetCustomDataByKey("camera_lift_m", lift_m)
+    ch_prim.SetCustomDataByKey("camera_pitch_rad", pitch_rad)
+
+    # Apply configured camera lift (camera_stand_1) & downward pitch (camera_stand_2)
+    # Shifting both visual link rest pose and joint localPos0/localRot0 + limits keeps static USD and PhysX 100% identical with zero startup jump.
+    cs1_z = CAMERA_STAND_1_BASE_XYZ[2] + lift_m
+    cs1_link = stage.OverridePrim(f"{chassis_local}/Geometry/footprint/body_Link/camera_stand_1_Link")
+    cs1_link.CreateAttribute("xformOp:translate", Sdf.ValueTypeNames.Double3).Set(
+        Gf.Vec3d(CAMERA_STAND_1_BASE_XYZ[0], CAMERA_STAND_1_BASE_XYZ[1], cs1_z)
+    )
+
+    cs1_joint = stage.OverridePrim(f"{chassis_local}/Physics/camera_stand_1_joint")
+    cs1_joint.CreateAttribute("physics:localPos0", Sdf.ValueTypeNames.Point3f).Set(
+        Gf.Vec3f(CAMERA_STAND_1_BASE_XYZ[0], CAMERA_STAND_1_BASE_XYZ[1], cs1_z)
+    )
+    cs1_joint.CreateAttribute("physics:lowerLimit", Sdf.ValueTypeNames.Float).Set(float(lift_lo - lift_m))
+    cs1_joint.CreateAttribute("physics:upperLimit", Sdf.ValueTypeNames.Float).Set(float(lift_hi - lift_m))
+    cs1_joint.CreateAttribute("drive:linear:physics:targetPosition", Sdf.ValueTypeNames.Float).Set(0.0)
+    cs1_joint.CreateAttribute("drive:linear:physics:stiffness", Sdf.ValueTypeNames.Float).Set(5000.0)
+    cs1_joint.CreateAttribute("drive:linear:physics:damping", Sdf.ValueTypeNames.Float).Set(200.0)
+    cs1_joint.CreateAttribute("drive:linear:physics:maxForce", Sdf.ValueTypeNames.Float).Set(200.0)
+
+    pitch_qf = Gf.Quatf(float(math.cos(pitch_rad / 2.0)), Gf.Vec3f(0.0, float(math.sin(pitch_rad / 2.0)), 0.0))
+    cs2_link = stage.OverridePrim(
+        f"{chassis_local}/Geometry/footprint/body_Link/camera_stand_1_Link/camera_stand_2_Link"
+    )
+    cs2_link.CreateAttribute("xformOp:orient", Sdf.ValueTypeNames.Quatf).Set(pitch_qf)
+
+    cs2_joint = stage.OverridePrim(f"{chassis_local}/Physics/camera_stand_2_joint")
+    cs2_joint.CreateAttribute("physics:localRot0", Sdf.ValueTypeNames.Quatf).Set(pitch_qf)
+    cs2_joint.CreateAttribute("physics:lowerLimit", Sdf.ValueTypeNames.Float).Set(float(math.degrees(pitch_lo - pitch_rad)))
+    cs2_joint.CreateAttribute("physics:upperLimit", Sdf.ValueTypeNames.Float).Set(float(math.degrees(pitch_hi - pitch_rad)))
+    cs2_joint.CreateAttribute("drive:angular:physics:targetPosition", Sdf.ValueTypeNames.Float).Set(0.0)
+    cs2_joint.CreateAttribute("drive:angular:physics:stiffness", Sdf.ValueTypeNames.Float).Set(float(500.0 * math.pi / 180.0))
+    cs2_joint.CreateAttribute("drive:angular:physics:damping", Sdf.ValueTypeNames.Float).Set(float(30.0 * math.pi / 180.0))
+    cs2_joint.CreateAttribute("drive:angular:physics:maxForce", Sdf.ValueTypeNames.Float).Set(50.0)
+
+    # 3. Front WorkTable in +X (Top + 4 Legs + 4 Under-table Beams, ALL with CollisionAPI)
+    UsdGeom.Xform.Define(stage, "/WorkstationRig/WorkTable")
     sx, sy, st = [float(v) for v in tbl["size_xyz_m"]]
-    cx, cy = [float(v) for v in tbl["center_xy_m"]]
+    near_x = float(tbl["near_edge_x_m"])
+    cx = near_x + sx / 2.0
+    cy = float(tbl["center_y_m"])
     top_z = float(tbl["top_z_m"])
     leg_sx, leg_sy = [float(v) for v in tbl["leg_size_xy_m"]]
     ins_x, ins_y = [float(v) for v in tbl["leg_inset_xy_m"]]
     bw, bh = [float(v) for v in tbl["beam_cross_section_m"]]
 
+    # Verify clearance from parked Tracer2 front bumper
+    bumper_x = ch_pos[0] + float(ch["nominal_bounds_local"]["chassis_front_bumper_x_m"])
+    clearance_x = near_x - bumper_x
+    if clearance_x <= 0.02:
+        raise ValueError(
+            f"Front WorkTable near_edge_x_m={near_x:.3f} interferes with Tracer2 front bumper X={bumper_x:.3f} "
+            f"(clearance={clearance_x:.3f} m)"
+        )
+
+    table_prim = stage.GetPrimAtPath("/WorkstationRig/WorkTable")
+    table_prim.SetCustomDataByKey("near_edge_x_m", near_x)
+    table_prim.SetCustomDataByKey("far_edge_x_m", round(near_x + sx, 5))
+    table_prim.SetCustomDataByKey("top_z_m", top_z)
+    table_prim.SetCustomDataByKey("clearance_from_chassis_front_m", round(clearance_x, 5))
+
     leg_h = top_z - st
     leg_x = sx / 2.0 - ins_x
     leg_y = sy / 2.0 - ins_y
 
-    add_box(stage, "/WorkstationRig/Table/Top", (sx, sy, st), (cx, cy, top_z - st / 2.0), mat_top, co, ro)
+    add_box(stage, "/WorkstationRig/WorkTable/Top", (sx, sy, st), (cx, cy, top_z - st / 2.0), mat_top, co, ro)
 
-    # REP-103 naming: F=+X (front), R=-X (rear), L=+Y (left), R=-Y (right)
     for name, lx, ly in [
         ("Leg_FL", cx + leg_x, cy + leg_y),
         ("Leg_FR", cx + leg_x, cy - leg_y),
         ("Leg_RL", cx - leg_x, cy + leg_y),
         ("Leg_RR", cx - leg_x, cy - leg_y),
     ]:
-        add_box(stage, f"/WorkstationRig/Table/{name}", (leg_sx, leg_sy, leg_h), (lx, ly, leg_h / 2.0), mat_frame, co, ro)
+        add_box(stage, f"/WorkstationRig/WorkTable/{name}", (leg_sx, leg_sy, leg_h), (lx, ly, leg_h / 2.0), mat_frame, co, ro)
 
     beam_z = top_z - st - bh / 2.0
     span_x = 2.0 * leg_x - leg_sx
     span_y = 2.0 * leg_y - leg_sy
-    add_box(stage, "/WorkstationRig/Table/Beam_Front", (bw, span_y, bh), (cx + leg_x, cy, beam_z), mat_frame, co, ro)
-    add_box(stage, "/WorkstationRig/Table/Beam_Rear", (bw, span_y, bh), (cx - leg_x, cy, beam_z), mat_frame, co, ro)
-    add_box(stage, "/WorkstationRig/Table/Beam_Left", (span_x, bw, bh), (cx, cy + leg_y, beam_z), mat_frame, co, ro)
-    add_box(stage, "/WorkstationRig/Table/Beam_Right", (span_x, bw, bh), (cx, cy - leg_y, beam_z), mat_frame, co, ro)
-
-    # 3. Official dual_piper v2 Stand (relative reference)
-    if std.get("enabled", True):
-        stand_xf = UsdGeom.Xform.Define(stage, "/WorkstationRig/OfficialV2Stand")
-        stand_prim = stand_xf.GetPrim()
-        stand_prim.GetReferences().AddReference(std["asset_rel_path"])
-        stand_x, stand_y = [float(v) for v in std["origin_xy_m"]]
-        stand_z = top_z + float(std["plate_thickness_m"])
-        stand_xf.AddTranslateOp().Set(Gf.Vec3d(stand_x, stand_y, stand_z))
-
-        # Preserve official CAD mount frame markers (Right=-Y, Left=+Y)
-        cad_half = float(std["official_cad_spacing_m"]) / 2.0
-        mx = float(std["mount_offset_x_m"])
-        m_right = UsdGeom.Xform.Define(stage, "/WorkstationRig/OfficialV2Stand/MountRightCAD")
-        m_right.AddTranslateOp().Set(Gf.Vec3d(mx, -cad_half, -0.01))
-        m_left = UsdGeom.Xform.Define(stage, "/WorkstationRig/OfficialV2Stand/MountLeftCAD")
-        m_left.AddTranslateOp().Set(Gf.Vec3d(mx, cad_half, -0.01))
-
-        active_spacing = float(cfg["arms"]["spacing_m"])
-        overhang_per_side_m = max(0.0, (active_spacing / 2.0 + 0.040) - float(std["stand_plate_half_width_y_m"]))
-        stand_prim.SetCustomDataByKey("official_cad_spacing_m", float(std["official_cad_spacing_m"]))
-        stand_prim.SetCustomDataByKey("configured_arm_spacing_m", active_spacing)
-        stand_prim.SetCustomDataByKey("base_link_overhang_per_side_m", round(overhang_per_side_m, 5))
-
-    # 4. Aluminum-extrusion Overhead Camera Gantry (ALL parts with CollisionAPI)
-    if gnt.get("enabled", True):
-        UsdGeom.Xform.Define(stage, "/WorkstationRig/Gantry")
-        p = float(gnt["profile_size_m"])
-        rx = float(gnt["rear_x_m"])
-        hy = float(gnt["upright_half_span_y_m"])
-        h_total = float(gnt["height_above_table_m"])
-        boom_x_end = float(gnt["boom_forward_end_x_m"])
-        px, py, pz = [float(v) for v in gnt["camera_plate_size_xyz_m"]]
-        plate_x = float(gnt["camera_plate_x_m"])
-
-        upright_h = h_total - p
-        cross_z = top_z + h_total - p / 2.0
-        cross_len_y = 2.0 * hy + p
-        boom_x_start = rx + p / 2.0
-        boom_len_x = boom_x_end - boom_x_start
-        boom_cx = (boom_x_start + boom_x_end) / 2.0
-        plate_z = (cross_z - p / 2.0) - pz / 2.0
-
-        add_box(stage, "/WorkstationRig/Gantry/Upright_Left", (p, p, upright_h), (rx, hy, top_z + upright_h / 2.0), mat_alu, co, ro)
-        add_box(stage, "/WorkstationRig/Gantry/Upright_Right", (p, p, upright_h), (rx, -hy, top_z + upright_h / 2.0), mat_alu, co, ro)
-        add_box(stage, "/WorkstationRig/Gantry/Crossbar_Rear", (p, cross_len_y, p), (rx, 0.0, cross_z), mat_alu, co, ro)
-        add_box(stage, "/WorkstationRig/Gantry/OverheadBoom", (boom_len_x, p, p), (boom_cx, 0.0, cross_z), mat_alu, co, ro)
-        add_box(stage, "/WorkstationRig/Gantry/HeadCameraPlate", (px, py, pz), (plate_x, 0.0, plate_z), mat_alu, co, ro)
+    add_box(stage, "/WorkstationRig/WorkTable/Beam_Front", (bw, span_y, bh), (cx + leg_x, cy, beam_z), mat_frame, co, ro)
+    add_box(stage, "/WorkstationRig/WorkTable/Beam_Rear", (bw, span_y, bh), (cx - leg_x, cy, beam_z), mat_frame, co, ro)
+    add_box(stage, "/WorkstationRig/WorkTable/Beam_Left", (span_x, bw, bh), (cx, cy + leg_y, beam_z), mat_frame, co, ro)
+    add_box(stage, "/WorkstationRig/WorkTable/Beam_Right", (span_x, bw, bh), (cx, cy - leg_y, beam_z), mat_frame, co, ro)
 
     stage.GetRootLayer().Save()
     return out
@@ -343,7 +375,7 @@ def _author_camera_mount(stage: Usd.Stage, mount_path: str, cam_name: str, cam_c
 def build_dual_piper_rig(cfg: dict) -> Path:
     out = SCENES_DIR / "dual_piper_rig.usda"
     phys = cfg["physics"]
-    ws = cfg["workstation"]
+    ch = cfg["robot_chassis"]
     arms = cfg["arms"]
     cams = cfg["cameras"]
 
@@ -356,7 +388,7 @@ def build_dual_piper_rig(cfg: dict) -> Path:
             "coordinate_frame": cfg["coordinate_frame"],
             "arm_spacing_m": float(arms["spacing_m"]),
             "piper_asset_sha256": str(arms["expected_asset_sha256"]),
-            "purpose": "Workstation rig + dual full-physics PiPER arms (/World/LeftArm, /World/RightArm) + 3 reserved camera mount Xforms.",
+            "purpose": "Cobot Magic Tracer2 chassis + front WorkTable + dual full-physics PiPER arms (/World/LeftArm, /World/RightArm) + 3 camera mount Xforms.",
         },
     )
 
@@ -364,10 +396,10 @@ def build_dual_piper_rig(cfg: dict) -> Path:
     ws_prim = UsdGeom.Xform.Define(stage, "/World/WorkstationRig").GetPrim()
     ws_prim.GetReferences().AddReference("./workstation_rig.usda")
 
-    # 2. Mount both full-physics PiPER arms
-    top_z = float(ws["table"]["top_z_m"])
-    mount_z = top_z + float(arms["mount_z_offset_above_table_m"])
-    base_x = float(arms["base_x_m"])
+    # 2. Mount both full-physics PiPER arms at 1:1 official Cobot Magic coordinates relative to chassis parked pose
+    ch_pos = [float(v) for v in ch["parked_pose_xyz_m"]]
+    base_x = ch_pos[0] + float(arms["base_x_m"])
+    base_z = ch_pos[2] + float(arms["base_z_m"])
     half_spacing = float(arms["spacing_m"]) / 2.0
     tcp_off = [float(v) for v in arms["tcp_offset_local_m"]]
     q_init = [float(v) for v in arms["initial_joints_rad_or_m"]]
@@ -379,13 +411,13 @@ def build_dual_piper_rig(cfg: dict) -> Path:
     for side_key in ("left", "right"):
         scfg = arms[side_key]
         arm_path = scfg["prim_path"]
-        arm_y = float(scfg["side_sign_y"]) * half_spacing
+        arm_y = ch_pos[1] + float(scfg["side_sign_y"]) * half_spacing
         qw, qx, qy, qz = [float(v) for v in scfg["orientation_quat_wxyz"]]
 
         arm_xf = UsdGeom.Xform.Define(stage, arm_path)
         arm_xf.GetPrim().GetReferences().AddReference(arms["asset_rel_path"])
         arm_xf.ClearXformOpOrder()
-        arm_xf.AddTranslateOp().Set(Gf.Vec3d(base_x, arm_y, mount_z))
+        arm_xf.AddTranslateOp().Set(Gf.Vec3d(base_x, arm_y, base_z))
         arm_xf.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(qw, Gf.Vec3d(qx, qy, qz)))
 
         # Author baseline PD drive gains in USD units (per-deg for revolute, per-m for prismatic)
@@ -418,7 +450,7 @@ def build_dual_piper_rig(cfg: dict) -> Path:
         mount_path = f"{cam_cfg['parent_prim_path']}/{cam_cfg['mount_prim_name']}"
         _author_camera_mount(stage, mount_path, cam_key, cam_cfg)
 
-    # 3. Head camera mount reserved under Gantry
+    # 3. Head camera mount directly under official mid_camera_link on CobotMagicChassis
     head_cfg = cams["head_camera"]
     stage.OverridePrim(head_cfg["parent_prim_path"])
     head_mount_path = f"{head_cfg['parent_prim_path']}/{head_cfg['mount_prim_name']}"
@@ -431,8 +463,7 @@ def build_dual_piper_rig(cfg: dict) -> Path:
 def build_environment_props(cfg: dict) -> Path:
     out = SCENES_DIR / "environment_props.usda"
     phys = cfg["physics"]
-    ws = cfg["workstation"]
-    tbl = ws["table"]
+    tbl = cfg["work_table"]
     top_z = float(tbl["top_z_m"])
     co, ro = phys["contact_offset_m"], phys["rest_offset_m"]
     lt = cfg["lighting"]
@@ -445,7 +476,7 @@ def build_environment_props(cfg: dict) -> Path:
         custom_data={
             "schema": cfg["schema"],
             "coordinate_frame": cfg["coordinate_frame"],
-            "purpose": "Uniform soft lab lighting, matte tabletop material, and physics test props (RedCube, TestBall, GreenBucket).",
+            "purpose": "Uniform soft lab lighting, matte tabletop material, and physics test props on the front work table.",
         },
     )
 
@@ -503,7 +534,7 @@ def build_environment_props(cfg: dict) -> Path:
         restitution=props["green_bucket"]["restitution"],
     )
 
-    # 3. Physics test props (all resting flush on table top + 0.5 mm clearance)
+    # 3. Physics test props (all resting flush on front WorkTable top + 0.5 mm clearance)
     UsdGeom.Xform.Define(stage, "/EnvironmentProps/Props")
     eps_z = 0.0005
 
@@ -581,7 +612,7 @@ def build_main_stage(cfg: dict) -> Path:
             "schema": cfg["schema"],
             "coordinate_frame": cfg["coordinate_frame"],
             "arm_spacing_m": float(cfg["arms"]["spacing_m"]),
-            "purpose": "Top-level PiPER Digital Twin v2 stage assembling layered modules via relative USD references only.",
+            "purpose": "Top-level PiPER Digital Twin v2 (Cobot Magic Tracer2) stage assembling modular layers via relative USD references only.",
         },
     )
 
@@ -603,17 +634,17 @@ def build_main_stage(cfg: dict) -> Path:
     env_prim = UsdGeom.Xform.Define(stage, "/World/Environment").GetPrim()
     env_prim.GetReferences().AddReference("./environment_props.usda")
 
-    # Bind the environment matte material to WorkstationRig/Table/Top
-    top_over = stage.OverridePrim("/World/WorkstationRig/Table/Top")
+    # Bind environment matte material to front WorkTable/Top
+    top_over = stage.OverridePrim("/World/WorkstationRig/WorkTable/Top")
     binding = UsdShade.MaterialBindingAPI.Apply(top_over)
     matte_ref = UsdShade.Material(stage.OverridePrim("/World/Environment/Materials/TableMatteMaterial"))
     binding.Bind(matte_ref)
     binding.Bind(matte_ref, materialPurpose="physics")
 
-    # Pure observation viewport camera (distinct from the 3 reserved sensor mounts)
+    # Observation viewport camera framing both Cobot Magic Tracer2 and front work table
     view_cam = UsdGeom.Camera.Define(stage, "/World/OverviewCamera")
-    eye = Gf.Vec3d(-1.20, -0.95, 1.65)
-    target = Gf.Vec3d(0.0, 0.0, 0.90)
+    eye = Gf.Vec3d(-0.85, -1.35, 1.75)
+    target = Gf.Vec3d(0.45, 0.0, 0.78)
     up = Gf.Vec3d(0.0, 0.0, 1.0)
     mat = Gf.Matrix4d().SetLookAt(eye, target, up).GetInverse()
     view_cam.AddTransformOp().Set(mat)
@@ -633,7 +664,7 @@ def main() -> int:
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     SCENES_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Verify piper.usdc SHA256 before generating USD scenes
+    # Verify piper.usdc SHA256 and chassis USD presence before generating scenes
     piper_path = (SCENES_DIR / cfg["arms"]["asset_rel_path"]).resolve()
     if not piper_path.is_file():
         raise FileNotFoundError(f"Missing PiPER asset: {piper_path}")
@@ -642,6 +673,12 @@ def main() -> int:
     if actual_sha != expected_sha:
         raise ValueError(f"piper.usdc SHA256 mismatch: expected {expected_sha}, got {actual_sha}")
 
+    chassis_path = (SCENES_DIR / cfg["robot_chassis"]["asset_rel_path"]).resolve()
+    if not chassis_path.is_file():
+        raise FileNotFoundError(
+            f"Missing converted chassis USD: {chassis_path}. Run scripts/convert_official_chassis.py first."
+        )
+
     built = [
         build_workstation_rig(cfg),
         build_dual_piper_rig(cfg),
@@ -649,7 +686,11 @@ def main() -> int:
         build_main_stage(cfg),
     ]
     print(f"[build_workstation_stage] piper.usdc SHA256 OK: {actual_sha}")
-    print(f"[build_workstation_stage] arm spacing_m = {cfg['arms']['spacing_m']:.4f} m, table top_z_m = {cfg['workstation']['table']['top_z_m']:.4f} m")
+    print(f"[build_workstation_stage] chassis = {chassis_path.name} (fix_base={cfg['robot_chassis']['fix_base']}, "
+          f"lift={cfg['robot_chassis']['camera_lift_m']:.2f} m, pitch={cfg['robot_chassis']['camera_pitch_rad']:.2f} rad)")
+    print(f"[build_workstation_stage] arms: base_x={cfg['arms']['base_x_m']:.5f} m, spacing={cfg['arms']['spacing_m']:.4f} m, "
+          f"base_z={cfg['arms']['base_z_m']:.4f} m | work_table: near_x={cfg['work_table']['near_edge_x_m']:.3f} m, "
+          f"top_z={cfg['work_table']['top_z_m']:.3f} m")
     for p in built:
         print(f"  wrote: {p.relative_to(PROJECT_ROOT)}")
     return 0

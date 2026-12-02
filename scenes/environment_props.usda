@@ -2,8 +2,8 @@
 (
     customLayerData = {
         string coordinate_frame = "REP-103"
-        string purpose = "Uniform soft lab lighting, matte tabletop material, and physics test props (RedCube, TestBall, GreenBucket)."
-        string schema = "piper-digital-twin-rig-v2"
+        string purpose = "Uniform soft lab lighting, matte tabletop material, and physics test props on the front work table."
+        string schema = "piper-digital-twin-rig-v2-mobile"
     }
     defaultPrim = "EnvironmentProps"
     endTimeCode = 3600
@@ -26,10 +26,10 @@ def Xform "EnvironmentProps"
         def RectLight "OverheadSoftLight"
         {
             color3f inputs:color = (1, 0.99, 0.97)
-            float inputs:height = 1
+            float inputs:height = 1.2
             float inputs:intensity = 1200
-            float inputs:width = 1.4
-            double3 xformOp:translate = (0, 0, 2.35)
+            float inputs:width = 1.6
+            double3 xformOp:translate = (0.55, 0, 2.35)
             uniform token[] xformOpOrder = ["xformOp:translate"]
         }
     }
@@ -136,7 +136,7 @@ def Xform "EnvironmentProps"
             float physxCollision:restOffset = 0
             point3f[] points = [(-0.025, -0.025, -0.025), (0.025, -0.025, -0.025), (0.025, 0.025, -0.025), (-0.025, 0.025, -0.025), (-0.025, -0.025, 0.025), (0.025, -0.025, 0.025), (0.025, 0.025, 0.025), (-0.025, 0.025, 0.025)]
             uniform token subdivisionScheme = "none"
-            double3 xformOp:translate = (0.05, -0.2, 0.8055)
+            double3 xformOp:translate = (0.62, -0.2, 0.7755)
             uniform token[] xformOpOrder = ["xformOp:translate"]
         }
 
@@ -153,7 +153,7 @@ def Xform "EnvironmentProps"
             float physxCollision:restOffset = 0
             float physxRigidBody:angularDamping = 2
             double radius = 0.02
-            double3 xformOp:translate = (0.05, 0.2, 0.8005)
+            double3 xformOp:translate = (0.62, 0.2, 0.7705)
             uniform token[] xformOpOrder = ["xformOp:translate"]
         }
 
@@ -163,7 +163,7 @@ def Xform "EnvironmentProps"
         {
             float physics:mass = 1
             bool physics:rigidBodyEnabled = 1
-            double3 xformOp:translate = (0.25, 0, 0.7805)
+            double3 xformOp:translate = (0.72, 0, 0.7505)
             uniform token[] xformOpOrder = ["xformOp:translate"]
 
             def Cylinder "Bottom" (

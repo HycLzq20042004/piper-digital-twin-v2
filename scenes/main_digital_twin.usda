@@ -3,8 +3,8 @@
     customLayerData = {
         double arm_spacing_m = 0.6
         string coordinate_frame = "REP-103"
-        string purpose = "Top-level PiPER Digital Twin v2 stage assembling layered modules via relative USD references only."
-        string schema = "piper-digital-twin-rig-v2"
+        string purpose = "Top-level PiPER Digital Twin v2 (Cobot Magic Tracer2) stage assembling modular layers via relative USD references only."
+        string schema = "piper-digital-twin-rig-v2-mobile"
     }
     defaultPrim = "World"
     endTimeCode = 3600
@@ -39,7 +39,7 @@ def Xform "World" (
 
     over "WorkstationRig"
     {
-        over "Table"
+        over "WorkTable"
         {
             over "Top" (
                 prepend apiSchemas = ["MaterialBindingAPI"]
@@ -56,7 +56,7 @@ def Xform "World" (
         float2 clippingRange = (0.02, 50)
         float focalLength = 24
         float horizontalAperture = 36
-        matrix4d xformOp:transform = ( (0.6207029443655611, -0.7840458244617615, -2.775557561562892e-17, 0), (0.34500837793537154, 0.2731316325321691, 0.8979801392373421, 0), (-0.7040575786186292, -0.5573789164064147, 0.44003598663664323, 0), (-1.2, -0.95, 1.65, 1.0000000000000002) )
+        matrix4d xformOp:transform = ( (0.720320213491481, -0.6936416870658706, -2.7755575615628907e-17, 0), (0.31883138645643805, 0.33109413208937793, 0.888100907952608, 0), (-0.6160238120769786, -0.6397170356184008, 0.45964853670359157, 0), (-0.8499999999999998, -1.35, 1.7499999999999998, 1) )
         uniform token[] xformOpOrder = ["xformOp:transform"]
     }
 }
