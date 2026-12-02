@@ -23,9 +23,10 @@ workstation:
   as_built_calibrated: false
   table:
     # 合并参考：
-    # - OfficialV2_04/table.usda 原版为 1.20 x 0.80 x 0.78 m，OfficialV2_04.usda 覆写宽至 1.00 m
-    # - lab_table_v1.usd 为 1.20 x 0.80 x 0.75 m（四腿四横梁结构，原件缺桌腿/横梁碰撞体）
+    # - assets/workstation/table.usda（原自 OfficialV2_04）为 1.20 x 0.80 x 0.78 m，OfficialV2_04.usda 覆写宽至 1.00 m
+    # - assets/reference/lab_table_v1.usd 为 1.20 x 0.80 x 0.75 m（四腿四横梁结构，原件缺桌腿/横梁碰撞体）
     # v2 默认采用 1.20 x 1.00 x 0.78 m + 四腿四横梁全碰撞体；如需匹配 0.75 m 实测桌高仅改 top_z_m
+    reference_asset_rel_path: ../assets/workstation/table.usda
     size_xyz_m: [1.20, 1.00, 0.04]
     center_xy_m: [0.0, 0.0]
     top_z_m: 0.78
@@ -43,7 +44,7 @@ workstation:
 
   official_stand:
     enabled: true
-    asset_rel_path: ../assets/official_v2/stand.usda
+    asset_rel_path: ../assets/workstation/stand.usda
     # 官方 dual_piper v2 支架（geometry.usdc）：底板厚 8 mm (local Z in [-0.008, 0.0])，宽 0.720 m (Y in [-0.36, +0.36])
     # 支架原点置于桌面上方 +0.008 m，使底板底面紧贴桌面 Z = top_z_m，顶面为 Z = top_z_m + 0.008
     plate_thickness_m: 0.008

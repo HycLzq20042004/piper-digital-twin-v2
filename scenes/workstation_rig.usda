@@ -271,7 +271,7 @@ def Xform "WorkstationRig"
             double configured_arm_spacing_m = 0.6
             double official_cad_spacing_m = 0.6
         }
-        prepend references = @../assets/official_v2/stand.usda@
+        prepend references = @../assets/workstation/stand.usda@
     )
     {
         double3 xformOp:translate = (-0.4575, 0, 0.788)
