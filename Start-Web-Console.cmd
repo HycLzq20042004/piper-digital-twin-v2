@@ -6,7 +6,7 @@ if not exist "%PY%" (
     py -3 -m venv runtime\console-env
     if errorlevel 1 goto fail
 )
-"%PY%" -c "import fastapi, uvicorn, httpx, websockets, PIL, psutil, win32job, yaml" >nul 2>&1
+"%PY%" -c "import fastapi, uvicorn, httpx, websockets, PIL, psutil, win32job, yaml, h5py, numpy" >nul 2>&1
 if errorlevel 1 (
     "%PY%" -m pip install -r gateway\requirements.txt
     if errorlevel 1 goto fail

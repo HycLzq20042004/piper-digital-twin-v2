@@ -189,6 +189,14 @@ cameras:
         distortion_k1_k2_p1_p2_k3: [0.0, 0.0, 0.0, 0.0, 0.0]
         baseline_to_rgb_xyz_m: [-0.029790910720825195, -0.0001579873263835907, -0.00019334667921066284]
 
+task_preset: rigid_pick_place
+cloth_asset: towel_rect
+visual_preset: studio_clean
+visual_presets:
+  studio_clean: {temperature_k: 5500, intensity: 1100, mat: Linen}
+  warm_home: {temperature_k: 3500, intensity: 960, mat: Oak}
+  bright_lab: {temperature_k: 6600, intensity: 1850, mat: Wall}
+
 lighting:
   dome_intensity: 900.0
   dome_color_rgb: [0.95, 0.96, 0.98]

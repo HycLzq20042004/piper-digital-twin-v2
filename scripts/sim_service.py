@@ -22,6 +22,8 @@ class Controller:
         arms = config["arms"]
         self.sides = ("left", "right")
         paths = [arms[s]["prim_path"] for s in self.sides]
+        self.config, self.stage = config, stage
+        self.cloth = None
         self.arm = Articulation(paths)
         self.ids = [self.arm.dof_names.index(f"joint{i}") for i in range(1, 9)]
         drive = arms["drives_si"]
@@ -38,7 +40,11 @@ class Controller:
         props = config["props"]
         keys = ["red_cube", "test_ball", "green_bucket"]
         self.prop_names = [props[k]["prim_name"] for k in keys]
-        self.props = RigidPrim(["/World/Environment/Props/" + n for n in self.prop_names])
+        self.props = (
+            RigidPrim(["/World/Environment/Props/" + n for n in self.prop_names])
+            if config["task_preset"] == "rigid_pick_place"
+            else None
+        )
         heights = [props["red_cube"]["size_xyz_m"][2] / 2, props["test_ball"]["radius_m"], 0]
         top = config["work_table"]["top_z_m"]
         self.initial_xyz = [[*props[k]["xy_m"], top + h + 0.0005] for k, h in zip(keys, heights)]
@@ -62,6 +68,12 @@ class Controller:
         self.stand_origin = np.array([mast["camera_lift_m"], mast["camera_pitch_rad"]])
         self.stand_goal = self.stand_origin.copy()
         self.stand_command = self.stand_origin.copy()
+        from dataset_recorder import DatasetRecorder
+        from motion_primitives import Motion
+        from task_judge import Judge
+
+        self.motion, self.dataset, self.judge = Motion(self), DatasetRecorder(), Judge()
+        self.dataset.enabled = os.getenv("PIPER_AUTO_COLLECT", "1") == "1"
         self.last_packet = 0.0
         self.allow_idle_replay = not os.getenv("PIPER_CONTROL_TOKEN")
 
@@ -81,6 +93,7 @@ class Controller:
 
     def enter_manual(self):
         self.leave_home()
+        self.views.for_replay(False)
         if self.mode != "manual":
             self.goal[:] = self.target
         self.mode = "manual"
@@ -131,14 +144,74 @@ class Controller:
             self.contacts.last_pair = []
         return {"ok": True, "control_mode": self.mode, "goal": self.goal.tolist()}
 
+    def visual(self, preset):
+        from pxr import UsdShade
+
+        cfg = self.config["visual_presets"][preset]
+        room = "/World/Room/"
+        light = self.stage.GetPrimAtPath(room + "Window")
+        light.GetAttribute("inputs:colorTemperature").Set(float(cfg["temperature_k"]))
+        light.GetAttribute("inputs:intensity").Set(float(cfg["intensity"]))
+        mat = UsdShade.Material.Get(self.stage, room + cfg["mat"])
+        UsdShade.MaterialBindingAPI(self.stage.GetPrimAtPath(room + "Mat")).Bind(mat)
+        self.config["visual_preset"] = preset
+
     def measured(self):
         return self.arm.get_dof_positions(dof_indices=self.ids).numpy().copy()
 
     def command(self, path, data):
         np = self.np
+        if path in ("/pixel_target", "/fold_stroke", "/macro", "/stop_macro", "/velocity_jog"):
+            if self.views.replaying and path in ("/pixel_target", "/fold_stroke"):
+                from isaacsim.core.rendering_manager import RenderingManager
+
+                self.views.for_replay(False)
+                for _ in range(3):
+                    RenderingManager.render()
+                    self.views.capture(self.bridge)
+                    if "head" in self.views.calibration and "overview" in self.views.calibration:
+                        break
+            result = self.motion.command(path, data)
+            if path == "/macro" and data["name"] == "auto_fold_quarter":
+                self.judge.quarter_requested = True
+                if self.dataset.done:
+                    self.dataset.reset()
+            if path == "/stop_macro":
+                self.dataset.reset()
+            elif path != "/velocity_jog" or self.motion.jog:
+                self.dataset.begin(
+                    "macro" if path == "/macro" else "manual" if path == "/velocity_jog" else "click"
+                )
+            return result
+        if path == "/toggle_auto_collect":
+            self.dataset.enabled = data["enabled"]
+            if not self.dataset.enabled:
+                self.dataset.reset()
+            return {"enabled": self.dataset.enabled}
+        if path in (
+            "/reset_props",
+            "/smooth_home",
+            "/prepare_replay",
+            "/joints",
+            "/cartesian_jog",
+            "/move_tcp",
+            "/gripper",
+            "/pose_preset",
+        ) and (self.motion.name or self.motion.jog):
+            self.motion.stop(release=path in ("/reset_props", "/smooth_home", "/prepare_replay"))
+        if path in ("/reset_props", "/prepare_replay"):
+            self.motion.stop(release=True)
+            self.dataset.reset()
+            from task_judge import Judge
+
+            self.judge = Judge()
+            self.motion.error = None
         if path == "/smooth_home" or (path == "/pose_preset" and data["preset"] == "home"):
+            if self.motion.held:
+                self.motion.stop(release=True)
             self.leave_home()
             self.home_ids = self.selected(data.get("arm", "both"))
+            self.views.for_replay(False)
             self.mode = "homing"
             self.goal[:] = self.target
             self.start = self.measured()
@@ -155,7 +228,11 @@ class Controller:
             )
             self.home = "returning"
         elif path in ("/pose_preset", "/gripper", "/cartesian_jog", "/joints", "/move_tcp"):
-            return self.set_manual(path, data)
+            result = self.set_manual(path, data)
+            self.dataset.begin("manual")
+            if path in ("/gripper", "/joints", "/pose_preset"):
+                self.motion.manual_grip([0, 1] if data.get("mirror_other") else self.selected(data["arm"]))
+            return result
         elif path == "/camera_stand":
             self.stand_goal[:] = [data["lift_m"], data["pitch_rad"]]
         elif path == "/record_start":
@@ -163,11 +240,15 @@ class Controller:
         elif path == "/record_stop":
             return self.recorder.stop()
         elif path == "/end_replay":
+            self.views.for_replay(False)
             if self.mode == "replay":
                 self.mode = "idle"
                 self.goal[:] = self.target
                 self.bridge.take()
         elif path == "/reset_props":
+            if self.cloth:
+                self.cloth.reset()
+                return {"ok": True}
             self.props.set_world_poses(self.initial_xyz, [[1, 0, 0, 0]] * 3)
             self.props.set_velocities([[0, 0, 0]] * 3, [[0, 0, 0]] * 3)
             pos, rot = self.props.get_world_poses()
@@ -178,6 +259,8 @@ class Controller:
                     self.prop_names, *(a.numpy().tolist() for a in (pos, rot, lin, ang))
                 )
             }
+        elif path == "/visual_preset":
+            self.visual(data["preset"])
         elif path == "/overview_preset":
             self.views.set_preset(data["preset"])
         elif path == "/stream_mode":
@@ -187,6 +270,7 @@ class Controller:
                 raise ValueError("Home in progress")
             self.bridge.take()
             self.mode = "replay"
+            self.views.for_replay(True)
             self.goal[:] = self.target
             if data["mode"] == "right_only":
                 self.goal[0] = self.zero[0]
@@ -243,6 +327,7 @@ class Controller:
             self.mode == "udp_live" or (self.mode == "replay" and self.allow_idle_replay)
         ) and time.monotonic() - self.last_packet > 0.5:
             self.mode = "idle"
+        self.motion.step(dt)
         delta = self.goal - self.target
         if np.any(delta):
             self.target += np.clip(delta, -self.rate * dt, self.rate * dt)
@@ -252,7 +337,34 @@ class Controller:
         q = self.measured()
         tcp, rot = self.ik.measured()
         mast = self.stand.get_dof_positions(dof_indices=self.stand_ids).numpy()[0] + self.stand_origin
-        prop_xyz = self.props.get_world_poses()[0].numpy()
+        prop_xyz, bucket_rotation = self.np.empty((0, 3)), None
+        if self.props:
+            from scipy.spatial.transform import Rotation
+
+            positions, orientations = self.props.get_world_poses()
+            prop_xyz = positions.numpy()
+            bucket_rotation = Rotation.from_quat(orientations.numpy()[2, [1, 2, 3, 0]])
+        cloth = self.cloth.metrics() if self.cloth else None
+        velocity = self.props.get_velocities()[0].numpy() if self.props else None
+        now = self.steps / 120.0
+        metrics = self.judge.evaluate(now, cloth, q, tcp, prop_xyz, velocity, self.config, bucket_rotation)
+        if self.dataset.source and not self.dataset.done:
+            rows = {
+                "timestamps_s": now,
+                "observations/qpos": q.ravel(),
+                "observations/qvel": self.arm.get_dof_velocities(dof_indices=self.ids).numpy().flatten(),
+                "observations/tcp_pose": self.np.column_stack((tcp, rot.as_euler("xyz"))),
+                "actions/joint_targets": self.target.flatten(),
+                "task_metrics": self.np.array(
+                    [
+                        metrics.get("area_ratio", 0),
+                        metrics.get("on_table", False),
+                        metrics["task_progress"],
+                        metrics["task_success"],
+                    ]
+                ),
+            }
+            self.dataset.sample(rows, self.views.latest, metrics, self.config)
         arms = {}
         for i, side in enumerate(self.sides):
 
@@ -272,7 +384,28 @@ class Controller:
         cutoff = time.monotonic() - 1
         frames = self.bridge.frames
         self.bridge.status = {
-            "ready": len(frames) == 4,
+            "task_preset": self.config["task_preset"],
+            "visual_preset": self.config["visual_preset"],
+            "cloth_asset": self.config["cloth_asset"],
+            "physics_backend": "GPU"
+            if self.stage.GetPrimAtPath("/World/PhysicsScene")
+            .GetAttribute("physxScene:enableGPUDynamics")
+            .Get()
+            else "CPU",
+            "cloth": cloth,
+            **metrics,
+            "head_cloth_uv": self.views.project_head(cloth["centroid"]) if cloth else None,
+            "macro": self.motion.name,
+            "phase": self.motion.phase,
+            "motion_error": self.motion.error,
+            "pinched": sorted(self.motion.held),
+            "last_pinch": self.motion.last_pinch,
+            "auto_collect": self.dataset.enabled,
+            "capture_frames": len(self.dataset.frames),
+            "dataset_saving": self.dataset.saving is not None and not self.dataset.saving.done(),
+            "last_episode": self.dataset.last_id,
+            "dataset_error": self.dataset.error,
+            "ready": len(frames) == 4 and self.steps >= 60,
             "pid": os.getpid(),
             "steps": self.steps,
             "physics_hz": sum(t >= cutoff for t in self.step_times),
@@ -353,6 +486,23 @@ def main():
             raise RuntimeError("Could not open main stage")
         stage = ctx.get_stage()
         stage.SetEditTarget(stage.GetSessionLayer())
+        from cloth_builder import Cloth
+        from pxr import PhysxSchema
+
+        for name in ("task_preset", "visual_preset", "cloth_asset"):
+            cfg[name] = os.getenv("PIPER_" + name.upper(), cfg[name])
+        stage.DefinePrim("/World/Room", "Xform").GetReferences().AddReference(
+            str(ROOT / "scenes/realistic_room_env.usda")
+        )
+        cloth = None
+        if cfg["task_preset"] == "cloth_folding":
+            stage.GetPrimAtPath("/World/Environment/Props").SetActive(False)
+            phys = PhysxSchema.PhysxSceneAPI(stage.GetPrimAtPath("/World/PhysicsScene"))
+            phys.CreateEnableGPUDynamicsAttr(True)
+            phys.CreateBroadphaseTypeAttr("GPU")
+            SimulationManager.set_backend("warp")
+            SimulationManager.set_device("cuda:0")
+            cloth = Cloth(stage, cfg["cloth_asset"])
         from contact_monitor import ContactMonitor
 
         contacts = ContactMonitor(stage, [cfg["arms"][s]["prim_path"] for s in ("left", "right")])
@@ -365,6 +515,11 @@ def main():
         for _ in range(4):
             app.update()
         control = Controller(cfg, bridge, views, stage, contacts)
+        control.cloth = cloth
+        if cloth:
+            cloth.bind()
+            control.stand_goal[:] = [0.12, 0.51]
+        control.visual(cfg["visual_preset"])
         dt = SimulationManager.get_physics_dt()
         fabric = SimulationManager.is_fabric_enabled()
         if abs(dt - 1 / cfg["physics"]["time_steps_per_second"]) > 1e-7:
@@ -374,7 +529,7 @@ def main():
         while app.is_running() and not bridge.stopped.is_set():
             control.dispatch()
             control.step(dt)
-            render_due = control.steps % 7 == 0
+            render_due = control.steps % (7 if views.replaying else 6) == 0
             SimulationManager.step(update_fabric=fabric and render_due)
             if control.recorder.file:
                 control.recorder.advance(dt, control.measured())
@@ -392,6 +547,7 @@ def main():
     finally:
         if control:
             control.recorder.stop()
+            control.dataset.close()
         if bridge:
             bridge.close()
         # Kit may exit inside close(); log active exceptions first.

@@ -6,3 +6,5 @@ Pillow>=11,<14
 psutil>=7,<8
 pywin32>=311; sys_platform == "win32"
 PyYAML>=6,<7
+h5py>=3.13,<4
+numpy>=2,<3

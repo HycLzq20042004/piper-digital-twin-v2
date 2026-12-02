@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 runtime/
+datasets/
 *.log
 evidence/*.png
 evidence/*.gif

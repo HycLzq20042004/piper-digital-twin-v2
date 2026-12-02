@@ -168,35 +168,6 @@ $("move").onclick = () => {
     rpy_rad: v.slice(3).map(rad),
   });
 };
-let lastKey = 0;
-document.addEventListener("keydown", (e) => {
-  if (
-    !active() ||
-    activeTab !== "arm" ||
-    !$("keys").checked ||
-    e.ctrlKey ||
-    e.altKey ||
-    e.metaKey ||
-    e.target.matches("input,select,textarea,[contenteditable=true]")
-  )
-    return;
-  const key = e.key.toLowerCase(),
-    keys = {
-      w: [0, 1],
-      s: [0, -1],
-      a: [1, 1],
-      d: [1, -1],
-      q: [2, 1],
-      e: [2, -1],
-    };
-  if (!(key in keys) && key !== " ") return;
-  e.preventDefault();
-  if (performance.now() - lastKey < 140 || (key === " " && e.repeat)) return;
-  lastKey = performance.now();
-  if (key === " ") commandGrip(detail.arms[side()].actual[6] > 0.035 ? 0 : 70);
-  else jog(...keys[key]);
-});
-$("keys").onchange = () => $("keys").blur();
 const sliders = axes.map((_, i) => {
   const label = document.createElement("label"),
     input = document.createElement("input"),
@@ -288,6 +259,10 @@ async function launch(gui, restart = false) {
   bootAt = Date.now();
   $("display").value = gui ? "gui" : "headless";
   await post("sim/" + (restart ? "restart" : "start"), {
+    auto_collect: $("collect").checked,
+    task_preset: $("task").value,
+    cloth_asset: $("garment").value,
+    visual_preset: $("lighting").value,
     headless: !gui,
     accept_replay: $("accept").checked,
   });
@@ -305,6 +280,7 @@ const cells = Array.from({ length: 7 }, (_, i) => {
 function update(data) {
   snapshot = data;
   detail = data.simulation || {};
+  window.updateWorkbench?.(data);
   const s = detail,
     p = data.replay || {},
     ready = active(),

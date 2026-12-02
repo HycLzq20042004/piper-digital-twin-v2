@@ -40,6 +40,10 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost
 
 
 class Options(BaseModel):
+    auto_collect: bool = True
+    task_preset: Literal["rigid_pick_place", "cloth_folding"] | None = None
+    cloth_asset: Literal["towel_rect", "tshirt_flat"] | None = None
+    visual_preset: Literal["studio_clean", "warm_home", "bright_lab"] | None = None
     headless: bool = True
     accept_replay: bool = False
 
@@ -257,6 +261,115 @@ async def stand(options: Stand):
         return await sim.action("camera_stand", options.model_dump())
 
 
+class Pixel(BaseModel):
+    camera: Literal["overview", "head"]
+    u: int = Field(ge=0, lt=640)
+    v: int = Field(ge=0, lt=480)
+    arm: Literal["left", "right", "auto"] = "auto"
+    action: Literal["hover", "pick", "place"] = "hover"
+
+
+class Stroke(BaseModel):
+    arm: Literal["left", "right", "auto"]
+    camera: Literal["overview", "head"] = "head"
+    start_uv: tuple[int, int] | None = None
+    end_uv: tuple[int, int] | None = None
+    start_xyz: tuple[float, float, float] | None = None
+    end_xyz: tuple[float, float, float] | None = None
+
+
+class Macro(BaseModel):
+    name: Literal["auto_fold_half", "auto_fold_quarter", "auto_pick_cube_to_bucket"]
+
+
+class Velocity(BaseModel):
+    arm: Literal["left", "right"]
+    xyz_m_s: tuple[float, float, float]
+    yaw_rad_s: float = 0
+
+
+class Lighting(BaseModel):
+    preset: Literal["studio_clean", "warm_home", "bright_lab"]
+
+
+class Collect(BaseModel):
+    enabled: bool
+
+
+@app.post("/api/control/pixel_target")
+async def pixel(options: Pixel):
+    return await manual("pixel_target", options)
+
+
+@app.post("/api/control/fold_stroke")
+async def fold(strokes: Annotated[list[Stroke], Field(min_length=1, max_length=2)]):
+    for s in strokes:
+        for uv, xyz in ((s.start_uv, s.start_xyz), (s.end_uv, s.end_xyz)):
+            if (uv is None) == (xyz is None):
+                raise ValueError("Specify one coordinate system for each endpoint")
+    async with sim.lock:
+        player.stop()
+        return await sim.action(
+            "fold_stroke", {"strokes": [s.model_dump(exclude_none=True) for s in strokes]}
+        )
+
+
+@app.post("/api/control/macro")
+async def macro(options: Macro):
+    return await manual("macro", options)
+
+
+@app.post("/api/control/stop_macro")
+async def stop_macro():
+    return await sim.action("stop_macro")
+
+
+@app.post("/api/control/velocity_jog")
+async def velocity(options: Velocity):
+    return await manual("velocity_jog", options)
+
+
+@app.post("/api/scene/visual_preset")
+async def lighting(options: Lighting):
+    return await sim.action("visual_preset", options.model_dump())
+
+
+@app.post("/api/datasets/toggle_auto_collect")
+async def toggle_collect(options: Collect):
+    return await sim.action("toggle_auto_collect", options.model_dump())
+
+
+@app.get("/api/datasets")
+def datasets():
+    from scripts.dataset_recorder import entries
+
+    rows = entries()
+    return {"episodes": rows, "total": len(rows)}
+
+
+@app.get("/api/datasets/{key}/thumb")
+def thumb(key: str):
+    from pathlib import Path
+
+    from scripts.dataset_recorder import episode_path
+
+    path = Path(str(episode_path(key)) + "_thumb.jpg")
+    if not path.is_file():
+        raise HTTPException(404, "Unknown episode")
+    return FileResponse(path, media_type="image/jpeg")
+
+
+@app.delete("/api/datasets/{key}")
+def delete_dataset(key: str):
+    from scripts.dataset_recorder import delete
+
+    try:
+        delete(key)
+    except FileNotFoundError:
+        raise HTTPException(404, "Unknown episode")
+    return {"ok": True}
+
+
 @app.post("/api/record/start")
 async def start_record():
     async with sim.lock:
@@ -291,9 +404,9 @@ async def stream(camera: str):
             jpeg, key, mode = OFFLINE, "offline", "offline"
             if sim.state == "ready":
                 try:
-                    r = await sim.http.get("/frame/" + camera)
-                    if r.status_code == 200:
-                        jpeg, key, mode = r.content, r.headers["X-Frame"], r.headers["X-Mode"]
+                    frame = await sim.frame(camera)
+                    if frame:
+                        jpeg, key, mode = frame
                 except httpx.HTTPError:
                     pass
             if last != key or key == "offline":

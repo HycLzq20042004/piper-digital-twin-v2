@@ -6,6 +6,7 @@
     <title>PiPER · 双臂示教台</title>
     <link rel="stylesheet" href="/style.css" />
     <script defer src="/app.js"></script>
+    <script defer src="/workbench.js"></script>
   </head>
   <body>
     <header>
@@ -15,14 +16,53 @@
         ><span id="authority">离线</span><span>PhysX <b id="hz">—</b> Hz</span>
       </div>
     </header>
+    <div class="taskbar">
+      <label
+        >场景
+        <select id="task">
+          <option value="rigid_pick_place">刚体抓放 Rigid</option>
+          <option value="cloth_folding">叠衣服 Cloth</option>
+        </select></label
+      >
+      <label
+        >衣物
+        <select id="garment">
+          <option value="towel_rect">格纹方巾</option>
+          <option value="tshirt_flat">短袖 T 恤</option>
+        </select></label
+      >
+      <label
+        >照明
+        <select id="lighting">
+          <option value="studio_clean">摄影棚</option>
+          <option value="warm_home">暖色居室</option>
+          <option value="bright_lab">明亮实验室</option>
+        </select></label
+      >
+      <label
+        ><input type="checkbox" id="collect" checked /> 成功自动采集
+        <b id="total">0</b></label
+      >
+      <progress id="taskProgress" max="1" value="0"></progress
+      ><output id="taskResult">待命</output>
+    </div>
     <main>
       <section class="visual">
         <div class="bar">
           <h1>工位监视</h1>
+
           <div class="seg" id="colors">
             <button data-v="rgb">RGB</button
             ><button data-v="depth">Depth</button>
           </div>
+        </div>
+        <div class="interactions" role="group" aria-label="画面操作">
+          <button data-click="hover" aria-pressed="true">点选悬停</button
+          ><button data-click="pick" aria-pressed="false">点选抓取</button
+          ><button data-click="place" aria-pressed="false">点选放置</button
+          ><button data-click="fold" aria-pressed="false">单臂拉线</button
+          ><button data-click="dual" aria-pressed="false">双臂同步折</button
+          ><output id="gestureHint"></output>
         </div>
         <nav class="seg presets" id="presets" aria-label="总览视角">
           <button data-v="full_rig">整机全景</button
@@ -32,6 +72,12 @@
         </nav>
         <div class="hero">
           <img id="overview" src="/stream/overview" alt="整机全景" />
+          <canvas
+            class="sight"
+            data-camera="overview"
+            width="640"
+            height="480"
+          ></canvas>
           <div class="overlay" id="overlay">
             <div class="launch">
               <h2 id="welcome">进入仿真工位</h2>
@@ -45,6 +91,12 @@
         <div class="feeds">
           <figure>
             <img src="/stream/head" alt="头部相机" />
+            <canvas
+              class="sight"
+              data-camera="head"
+              width="640"
+              height="480"
+            ></canvas>
             <figcaption>头部相机</figcaption>
           </figure>
           <figure>
@@ -59,9 +111,9 @@
       </section>
       <section class="panel">
         <nav class="tabs" aria-label="控制面板">
-          <button data-tab="arm" aria-selected="true">机械臂操控</button
-          ><button data-tab="replay">录制与回放</button
-          ><button data-tab="system">系统与遥测</button>
+          <button data-tab="arm" aria-selected="true">快捷操控</button
+          ><button data-tab="dataset">成功数据集</button
+          ><button data-tab="replay">轨迹回放与系统</button>
         </nav>
         <div class="content" id="arm">
           <div class="line">
@@ -72,30 +124,15 @@
               <option value="mirror">双臂镜像联动</option>
             </select>
           </div>
-          <fieldset>
-            <legend>末端示教器</legend>
-            <div class="line">
-              <select id="frame" aria-label="点动坐标系">
-                <option value="world">世界坐标系</option>
-                <option value="ee">末端坐标系</option></select
-              ><select id="step" aria-label="点动步长">
-                <option value="5">5 mm / 2°</option>
-                <option value="20" selected>20 mm / 5°</option>
-                <option value="50">50 mm / 10°</option>
-              </select>
-            </div>
-            <div class="jog" id="jog"></div>
-            <div class="tcp" id="tcp">TCP　—</div>
-            <label class="keyboard"
-              ><input type="checkbox" id="keys" />键盘点动
-              <small>W/S · X　 A/D · Y　 Q/E · Z　 空格 · 夹爪</small></label
-            >
-            <details>
-              <summary>输入目标 TCP 位姿</summary>
-              <div id="poseInputs"></div>
-              <button id="move" data-control>移动至目标</button>
-            </details>
-          </fieldset>
+          <div class="actions" id="macros">
+            <button data-macro="auto_fold_half">双臂对折</button
+            ><button data-macro="auto_fold_quarter">双臂再折</button
+            ><button data-macro="auto_pick_cube_to_bucket">方块入桶</button
+            ><button id="cancelMotion">中断动作</button>
+          </div>
+          <label><input id="keys" type="checkbox" /> 连续驾驶</label
+          ><small id="pad">手柄未连接</small
+          ><small>W/S、A/D 平移 · Q/E 升降 · J/L 转向 · 空格夹爪</small>
           <fieldset>
             <legend>夹爪</legend>
             <div class="line">
@@ -111,10 +148,34 @@
               ><button id="closeGrip" data-control>夹紧</button>
             </div>
           </fieldset>
-          <fieldset>
-            <legend>关节示教</legend>
-            <div id="sliders"></div>
-          </fieldset>
+          <details>
+            <summary>精细末端 / 关节微调</summary>
+            <fieldset>
+              <legend>末端示教器</legend>
+              <div class="line">
+                <select id="frame" aria-label="点动坐标系">
+                  <option value="world">世界坐标系</option>
+                  <option value="ee">末端坐标系</option></select
+                ><select id="step" aria-label="点动步长">
+                  <option value="5">5 mm / 2°</option>
+                  <option value="20" selected>20 mm / 5°</option>
+                  <option value="50">50 mm / 10°</option>
+                </select>
+              </div>
+              <div class="jog" id="jog"></div>
+              <div class="tcp" id="tcp">TCP　—</div>
+
+              <details>
+                <summary>输入目标 TCP 位姿</summary>
+                <div id="poseInputs"></div>
+                <button id="move" data-control>移动至目标</button>
+              </details>
+            </fieldset>
+            <fieldset>
+              <legend>关节示教</legend>
+              <div id="sliders"></div>
+            </fieldset>
+          </details>
           <fieldset>
             <legend>前中相机云台</legend>
             <div class="stand">
@@ -142,8 +203,12 @@
           <div class="actions">
             <button id="ready" class="primary" data-control>作业预备姿</button
             ><button id="home" data-control>平滑回零</button
-            ><button id="reset" data-control>重置道具</button>
+            ><button id="reset" data-control>重置衣物 / 道具</button>
           </div>
+        </div>
+        <div class="content" id="dataset" hidden>
+          <h2>成功 Episode</h2>
+          <div id="cards"></div>
         </div>
         <div class="content" id="replay" hidden>
           <fieldset>
@@ -182,54 +247,54 @@
             <progress id="progress" max="1" value="0"></progress
             ><output id="elapsed"></output>
           </fieldset>
-        </div>
-        <div class="content" id="system" hidden>
-          <fieldset>
-            <legend>仿真进程</legend>
-            <div class="line">
-              <select id="display">
-                <option value="headless">Headless</option>
-                <option value="gui">GUI</option></select
-              ><label
-                ><input
-                  type="checkbox"
-                  id="accept"
-                  checked
-                />允许离线回放</label
-              >
-            </div>
-            <div class="actions">
-              <button id="start">启动</button><button id="stop">停止</button
-              ><button id="restart">重启</button>
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend>关节遥测</legend>
-            <table>
-              <thead>
-                <tr>
-                  <th>轴</th>
-                  <th colspan="3">左臂</th>
-                  <th colspan="3">右臂</th>
-                </tr>
-                <tr>
-                  <th></th>
-                  <th>实测</th>
-                  <th>目标</th>
-                  <th>误差</th>
-                  <th>实测</th>
-                  <th>目标</th>
-                  <th>误差</th>
-                </tr>
-              </thead>
-              <tbody id="telemetry"></tbody>
-            </table>
-            <small id="udp"></small>
-          </fieldset>
-          <fieldset>
-            <legend>运行日志</legend>
-            <pre id="log" tabindex="0"></pre>
-          </fieldset>
+          <div id="system">
+            <fieldset>
+              <legend>仿真进程</legend>
+              <div class="line">
+                <select id="display">
+                  <option value="headless">Headless</option>
+                  <option value="gui">GUI</option></select
+                ><label
+                  ><input
+                    type="checkbox"
+                    id="accept"
+                    checked
+                  />允许离线回放</label
+                >
+              </div>
+              <div class="actions">
+                <button id="start">启动</button><button id="stop">停止</button
+                ><button id="restart">重启</button>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>关节遥测</legend>
+              <table>
+                <thead>
+                  <tr>
+                    <th>轴</th>
+                    <th colspan="3">左臂</th>
+                    <th colspan="3">右臂</th>
+                  </tr>
+                  <tr>
+                    <th></th>
+                    <th>实测</th>
+                    <th>目标</th>
+                    <th>误差</th>
+                    <th>实测</th>
+                    <th>目标</th>
+                    <th>误差</th>
+                  </tr>
+                </thead>
+                <tbody id="telemetry"></tbody>
+              </table>
+              <small id="udp"></small>
+            </fieldset>
+            <fieldset>
+              <legend>运行日志</legend>
+              <pre id="log" tabindex="0"></pre>
+            </fieldset>
+          </div>
         </div>
         <p role="status" id="notice"></p>
       </section>

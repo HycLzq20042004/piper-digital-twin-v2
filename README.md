@@ -13,15 +13,25 @@ Clean, self-contained, REP-103 (`+X` forward, `+Y` left, `+Z` up, ground `Z=0`) 
 - `gateway/`: Windows FastAPI supervisor and WebSocket/MJPEG gateway.
 - `web/`: Static, build-free local console.
 
+## M5 叠衣服与成功数据集
+
+双击 `Start-Web-Console.cmd`，在顶部选“叠衣服 Cloth”和衣物，再点 Headless 启动。总览与头部画面共用操作模式。“单臂拉线”从衣角按住拖到落点，“双臂同步折”依次点左起点、右起点、左终点、右终点。同一条手势使用同一相机。世界坐标以米显示。“快捷操控”提供对折、再折、方块入桶和中断。切换任务或衣物会重启仿真实例，照明预设可在运行中直接切换。
+
+自动采集默认开启。在“重置衣物 / 道具”后执行第一次动作，接下来按仿真时钟每 50 ms 同步采集。成功并稳定 0.5 s 后，“成功数据集”显示首尾画面与 Episode。重新开始一次独立示范前请重置。数据保存在本机 `datasets/<任务>/`，RGB 为 uint8，深度为 uint16 毫米，零表示无返回值。TCP 位姿为世界系米和弧度，每帧 16 维关节数据依次为左臂 J1–J8、右臂 J1–J8。
+
+Isaac Sim 6.2 使用原生 PhysX GPU Surface Deformable。闭爪时根据实测指端与网格顶点的重叠区域建立局部 PhysX 夹持约束，张爪时释放。折叠面积从求解后的网格投影并集估计，栅格间距 0.5 mm。关节和相机的采样频率按仿真时间计算，实际运行速度可在顶栏查看。刚体预设继续使用 CPU PhysX 和指面摩擦抓取。
+
+全链路验收命令为 `.\runtime\console-env\Scripts\python.exe scripts\verify_m5_cloth_and_data_e2e.py`。运行前关闭网关。报告位于 `evidence/m5_cloth_and_data_e2e.json`，折叠前后的真实相机帧位于 `evidence/snapshots_m5/`。
+
 ## M4 网页示教
 
 双击 `Start-Web-Console.cmd`，在总览区点击“一键启动仿真操作台（Headless）”。离线卡片使用最近一次验收保存的整机截图；仿真就绪后自动切换至四路 RTX 实时画面。需要交互式 Kit 窗口时选择 GUI。
 
-在“机械臂操控”点“作业预备姿”，再选择右臂、左臂或以右臂为主的镜像联动。点动步长与旋转步长成对显示。世界系使用 REP-103，末端系使用当前 TCP 的轴。展开“输入目标 TCP 位姿”可以输入世界绝对位姿；选末端系时，输入值相对于发令时的 TCP。位置以 m 输入，面板姿态以度输入，API 的 RPY 使用 rad。夹爪开度是两指间总距离。勾选键盘点动后，可用 W/S、A/D、Q/E 和空格示教。
+在“快捷操控”点“作业预备姿”，再选择右臂、左臂或以右臂为主的镜像联动。点动步长与旋转步长成对显示。世界系使用 REP-103，末端系使用当前 TCP 的轴。展开“输入目标 TCP 位姿”可以输入世界绝对位姿；选末端系时，输入值相对于发令时的 TCP。位置以 m 输入，面板姿态以度输入，API 的 RPY 使用 rad。夹爪开度是两指间总距离。勾选键盘点动后，可用 W/S、A/D、Q/E 和空格示教。
 
-在“录制与回放”点击“开始录制”，切回机械臂页执行动作，再点“停止并保存”。新文件出现在下拉列表首部；选择“手操双臂原轨迹”可复现独立的左右臂输入。录制以仿真时间每 20 ms 采样实测关节，右臂沿用 v1 的 `packet`，同帧左臂保存在 `left_packet`。文件完成后原子发布到 `evidence/manual_recordings/`。
+在“轨迹回放与系统”点击“开始录制”，切回机械臂页执行动作，再点“停止并保存”。新文件出现在下拉列表首部；选择“手操双臂原轨迹”可复现独立的左右臂输入。录制以仿真时间每 20 ms 采样实测关节，右臂沿用 v1 的 `packet`，同帧左臂保存在 `left_packet`。文件完成后原子发布到 `evidence/manual_recordings/`。
 
-手动指令取得双臂控制权并停止回放。正常关节目标限速为 1.2 rad/s，总开度限速为 0.04 m/s。回零使用独立的 smoothstep 和临时 J5 阻尼。关节误差表使用本步施加的驱动目标；滑块旁的箭头显示最终目标。云台可独立调节。夹持仅由指面摩擦与 PhysX 接触产生。非相邻连杆自碰撞开启；固定连接的法兰与直接相邻关节共享相邻件排除规则。
+手动指令取得双臂控制权并停止回放。正常关节目标限速为 1.2 rad/s，总开度限速为 0.04 m/s。回零使用独立的 smoothstep 和临时 J5 阻尼。关节误差表使用本步施加的驱动目标；滑块旁的箭头显示最终目标。云台可独立调节。刚体抓取使用指面摩擦与 PhysX 接触。非相邻连杆自碰撞开启；固定连接的法兰与直接相邻关节共享相邻件排除规则。
 
 退出网关后可在 v2 根目录运行 `.\runtime\console-env\Scripts\python.exe scripts\verify_m4_teleop_e2e.py`。脚本使用本机 Edge 或 Chrome 的独立临时配置打开网页。报告位于 `evidence/m4_teleop_e2e.json`，四路原始 JPEG 位于 `evidence/snapshots/`。
 

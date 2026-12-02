@@ -15,6 +15,10 @@ from PIL import Image
 from wire import CAMERAS, PORTS, valid_packet
 
 
+class LocalServer(ThreadingHTTPServer):
+    request_queue_size = 64
+
+
 class Bridge:
     def __init__(self, accept_replay):
         self.latest = {}
@@ -36,7 +40,7 @@ class Bridge:
                 sources.extend(f"{prefix}:can_{side}" for prefix in ("replay", "replay-init"))
             threading.Thread(target=self.receive, args=(sock, side, sources), daemon=True).start()
         threading.Thread(target=self.encode, daemon=True).start()
-        self.server = ThreadingHTTPServer(("127.0.0.1", 8081), Handler)
+        self.server = LocalServer(("127.0.0.1", 8081), Handler)
         self.server.bridge = self
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
@@ -84,7 +88,10 @@ class Bridge:
                     pixels = np.uint8(255 * np.stack([v, 1 - abs(2 * v - 1), 1 - v], axis=-1))
                     pixels[~valid] = 0
                 output = io.BytesIO()
-                Image.fromarray(pixels).save(output, "JPEG", quality=80)
+                picture = Image.fromarray(pixels)
+                if picture.mode == "RGBA":
+                    picture = picture.convert("RGB")
+                picture.save(output, "JPEG", quality=80)
                 frames[name] = (seq, mode, output.getvalue())
             self.frames = frames
 
@@ -99,6 +106,12 @@ class Bridge:
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     disable_nagle_algorithm = True
+
+    def handle(self):
+        try:
+            super().handle()
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            pass  # A browser can detach its MJPEG stream at any time.
 
     def log_message(self, *args):
         pass
@@ -132,7 +145,13 @@ class Handler(BaseHTTPRequestHandler):
             frame = bridge.frames.get(self.path[7:])
             if frame:
                 seq, mode, jpeg = frame
-                self.reply(200, jpeg, "image/jpeg", **{"X-Frame": seq, "X-Mode": mode})
+                if self.headers.get("If-None-Match") == f'"{seq}"':
+                    self.send_response(304)
+                    self.end_headers()
+                else:
+                    self.reply(
+                        200, jpeg, "image/jpeg", **{"X-Frame": seq, "X-Mode": mode, "ETag": f'"{seq}"'}
+                    )
             else:
                 self.reply(503, b"{}")
         else:

@@ -23,14 +23,31 @@ class Supervisor:
         self.logs = deque(maxlen=80)
         self.snapshot = {}
         self.state = "offline"
+        self.last_response = 0.0
         self.options = {"headless": True, "accept_replay": False}
         self.lock = asyncio.Lock()
         self.http = httpx.AsyncClient(base_url="http://127.0.0.1:8081", trust_env=False, timeout=1.0)
         self.log_number = 0
+        self.frames = {}
+        self.frame_locks = {}
 
     def log(self, message):
         self.log_number += 1
         self.logs.append({"id": self.log_number, "text": time.strftime("%H:%M:%S ") + str(message)[:700]})
+
+    async def frame(self, camera):
+        lock = self.frame_locks.setdefault(camera, asyncio.Lock())
+        async with lock:
+            now = time.monotonic()
+            last, frame = self.frames.get(camera, (0, None))
+            if now - last < 0.024:
+                return frame
+            headers = {"If-None-Match": f'"{frame[1]}"'} if frame else {}
+            reply = await self.http.get("/frame/" + camera, headers=headers)
+            if reply.status_code == 200:
+                frame = (reply.content, reply.headers["X-Frame"], reply.headers["X-Mode"])
+            self.frames[camera] = now, frame
+            return frame
 
     def start(self, opts):
         if self.process:
@@ -52,6 +69,10 @@ class Supervisor:
                 flags += " --accept-replay"
             cmd = f'cmd.exe /d /s /c ""{kit}" "scripts\\sim_service.py" {flags}"'
             env = dict(os.environ, PIPER_CONTROL_TOKEN=token, PYTHONUNBUFFERED="1")
+            env["PIPER_AUTO_COLLECT"] = "1" if opts.get("auto_collect", True) else "0"
+            for name in ("task_preset", "cloth_asset", "visual_preset"):
+                if opts.get(name):
+                    env["PIPER_" + name.upper()] = opts[name]
             for key in ("VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH", "PYTHONEXE"):
                 env.pop(key, None)
             with logfile.open("wb") as output:
@@ -75,6 +96,7 @@ class Supervisor:
                 self.process.kill()
             self.release()
             raise
+        self.frames.clear()
         self.options = opts
         self.state = "starting"
         self.snapshot = {}
@@ -98,7 +120,7 @@ class Supervisor:
             self.log("Stopping Isaac Sim")
             try:
                 await self.http.post("/shutdown", timeout=1.0)
-                await asyncio.to_thread(self.process.wait, 12)
+                await asyncio.to_thread(self.process.wait, 120 if self.snapshot.get("dataset_saving") else 12)
             except (httpx.HTTPError, subprocess.TimeoutExpired):
                 pass
             self.release()
@@ -121,13 +143,17 @@ class Supervisor:
                             response = await self.http.get("/status", timeout=0.35)
                             response.raise_for_status()
                             self.snapshot = response.json()
+                            self.last_response = time.monotonic()
                             self.state = "ready" if self.snapshot.get("ready") else "starting"
                             if self.snapshot.get("control_mode") == "replay" and replay.snapshot()[
                                 "state"
                             ] in ("finished", "error", "stopped"):
                                 await self.http.post("/end_replay", json={})
                         except httpx.HTTPError:
-                            self.state = "starting" if not self.snapshot else "unavailable"
+                            if not self.snapshot:
+                                self.state = "starting"
+                            elif time.monotonic() - self.last_response > 1.5:
+                                self.state = "unavailable"
             await asyncio.sleep(0.045)
 
     async def action(self, name, data=None):
