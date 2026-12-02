@@ -1,0 +1,142 @@
+{
+  "passed": true,
+  "started": "2026-12-02T17:53:20.241898+08:00",
+  "browser_start": {
+    "ready_s": 15.3,
+    "mode": "idle"
+  },
+  "snapshots": {
+    "overview": {
+      "path": "evidence\\snapshots\\full_rig.jpg",
+      "resolution": [
+        640,
+        480
+      ],
+      "bytes": 15727
+    },
+    "head": {
+      "path": "evidence\\snapshots\\head.jpg",
+      "resolution": [
+        640,
+        480
+      ],
+      "bytes": 12325
+    },
+    "left_wrist": {
+      "path": "evidence\\snapshots\\left_wrist.jpg",
+      "resolution": [
+        640,
+        480
+      ],
+      "bytes": 13499
+    },
+    "right_wrist": {
+      "path": "evidence\\snapshots\\right_wrist.jpg",
+      "resolution": [
+        640,
+        480
+      ],
+      "bytes": 13898
+    }
+  },
+  "ready_work": {
+    "world_xyz_m": {
+      "left": [
+        0.6085105310305656,
+        0.30000302913756716,
+        0.9457180213602753
+      ],
+      "right": [
+        0.608510531030596,
+        -0.29999695828054507,
+        0.945718021360432
+      ]
+    },
+    "collision_alarms": 0,
+    "last_collision": []
+  },
+  "joint_follow": {
+    "seconds": 0.277,
+    "max_error_rad": 0.006490160392650074
+  },
+  "world_jog": [
+    {
+      "command_m": [
+        0.05,
+        0,
+        0
+      ],
+      "measured_m": [
+        0.04850647475588776,
+        -0.00011569996603250088,
+        -0.005165458753007113
+      ],
+      "error_m": 0.005378286740771474
+    },
+    {
+      "command_m": [
+        0,
+        0,
+        -0.04
+      ],
+      "measured_m": [
+        -0.001885864168367113,
+        -6.890697663153311e-05,
+        -0.04499058604981576
+      ],
+      "error_m": 0.005335464455281767
+    }
+  ],
+  "camera_stand": {
+    "lift_m": 0.2495023965835571,
+    "pitch_rad": 0.15413365960121156,
+    "target_lift_m": 0.25,
+    "target_pitch_rad": 0.15,
+    "mean_pixel_difference": 58.18349175347222
+  },
+  "RedCube": {
+    "body": "RedCube",
+    "arm": "right",
+    "initial_z_m": 0.7749999761581421,
+    "held_z_m": 0.8706200122833252,
+    "lift_m": 0.0956200361251831,
+    "requested_lift_m": 0.1,
+    "measured_closed_width_m": 0.05050830543041229
+  },
+  "TestBall": {
+    "body": "TestBall",
+    "arm": "left",
+    "initial_z_m": 0.7700000405311584,
+    "held_z_m": 0.865409791469574,
+    "lift_m": 0.09540975093841553,
+    "requested_lift_m": 0.1,
+    "measured_closed_width_m": 0.0398428700864315
+  },
+  "recording": {
+    "file": "manual_recordings/manual-20261202-175357-3c366084.jsonl",
+    "frames": 56,
+    "period_ms": 20,
+    "replay_udp_hz": {
+      "left": 49,
+      "right": 49
+    }
+  },
+  "ee_jog_error_m": 0.004432881008194923,
+  "absolute_move_error_m": 0.004896362820193501,
+  "home_max_rad": 0.007513268385082483,
+  "props_reset": [
+    "RedCube",
+    "TestBall",
+    "GreenBucket"
+  ],
+  "cleanup": {
+    "remaining_pids": [],
+    "gateway_exit": 0,
+    "released_ports": [
+      8080,
+      8081,
+      8301,
+      8302
+    ]
+  }
+}

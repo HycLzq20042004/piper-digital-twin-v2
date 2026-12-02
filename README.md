@@ -13,6 +13,18 @@ Clean, self-contained, REP-103 (`+X` forward, `+Y` left, `+Z` up, ground `Z=0`) 
 - `gateway/`: Windows FastAPI supervisor and WebSocket/MJPEG gateway.
 - `web/`: Static, build-free local console.
 
+## M4 网页示教
+
+双击 `Start-Web-Console.cmd`，在总览区点击“一键启动仿真操作台（Headless）”。离线卡片使用最近一次验收保存的整机截图；仿真就绪后自动切换至四路 RTX 实时画面。需要交互式 Kit 窗口时选择 GUI。
+
+在“机械臂操控”点“作业预备姿”，再选择右臂、左臂或以右臂为主的镜像联动。点动步长与旋转步长成对显示。世界系使用 REP-103，末端系使用当前 TCP 的轴。展开“输入目标 TCP 位姿”可以输入世界绝对位姿；选末端系时，输入值相对于发令时的 TCP。位置以 m 输入，面板姿态以度输入，API 的 RPY 使用 rad。夹爪开度是两指间总距离。勾选键盘点动后，可用 W/S、A/D、Q/E 和空格示教。
+
+在“录制与回放”点击“开始录制”，切回机械臂页执行动作，再点“停止并保存”。新文件出现在下拉列表首部；选择“手操双臂原轨迹”可复现独立的左右臂输入。录制以仿真时间每 20 ms 采样实测关节，右臂沿用 v1 的 `packet`，同帧左臂保存在 `left_packet`。文件完成后原子发布到 `evidence/manual_recordings/`。
+
+手动指令取得双臂控制权并停止回放。正常关节目标限速为 1.2 rad/s，总开度限速为 0.04 m/s。回零使用独立的 smoothstep 和临时 J5 阻尼。关节误差表使用本步施加的驱动目标；滑块旁的箭头显示最终目标。云台可独立调节。夹持仅由指面摩擦与 PhysX 接触产生。非相邻连杆自碰撞开启；固定连接的法兰与直接相邻关节共享相邻件排除规则。
+
+退出网关后可在 v2 根目录运行 `.\runtime\console-env\Scripts\python.exe scripts\verify_m4_teleop_e2e.py`。脚本使用本机 Edge 或 Chrome 的独立临时配置打开网页。报告位于 `evidence/m4_teleop_e2e.json`，四路原始 JPEG 位于 `evidence/snapshots/`。
+
 ## M2 + M3 本机运行
 
 双击 `Start-Web-Console.cmd`，默认浏览器会打开 `http://127.0.0.1:8080/`。首次使用需要本机 Python 3.11+（`py -3`）和下载网关依赖的网络连接。独立环境在 `runtime/console-env`。Isaac Sim 默认路径为 `D:\IsaacSim\6.2.0`，可通过 `ISAAC_SIM_DIR` 指定其他 6.2 安装目录。

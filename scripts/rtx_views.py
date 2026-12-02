@@ -5,6 +5,8 @@ import omni.replicator.core as rep
 from pxr import Gf, UsdGeom
 
 PRESETS = {
+    "full_rig": (-0.15, -2.24, 2.48),
+    "table_close": (1.48, -0.85, 1.52),
     "iso": (-0.85, -1.35, 1.75),
     "front": (2.5, 0, 1.40),
     "side": (0.55, -2.3, 1.35),
@@ -38,13 +40,15 @@ class Views:
         self.mode = None
         self.annotators = {}
         self.set_mode("rgb")
-        self.set_preset("iso")
+        self.set_preset("full_rig")
 
     def set_preset(self, value):
         if value not in PRESETS:
             raise ValueError("Unknown overview preset")
         up = (1, 0, 0) if value == "top" else (0, 0, 1)
-        view = Gf.Matrix4d().SetLookAt(Gf.Vec3d(*PRESETS[value]), Gf.Vec3d(0.35, 0, 0.76), Gf.Vec3d(*up))
+        self.overview.GetFocalLengthAttr().Set(31.0 if value == "full_rig" else 24.0)
+        target = (0.72, 0, 0.79) if value == "table_close" else (0.35, 0, 0.62)
+        view = Gf.Matrix4d().SetLookAt(Gf.Vec3d(*PRESETS[value]), Gf.Vec3d(*target), Gf.Vec3d(*up))
         self.overview.GetPrim().GetAttribute("xformOp:transform").Set(view.GetInverse())
         self.preset = value
 

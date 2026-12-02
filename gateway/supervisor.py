@@ -122,6 +122,10 @@ class Supervisor:
                             response.raise_for_status()
                             self.snapshot = response.json()
                             self.state = "ready" if self.snapshot.get("ready") else "starting"
+                            if self.snapshot.get("control_mode") == "replay" and replay.snapshot()[
+                                "state"
+                            ] in ("finished", "error", "stopped"):
+                                await self.http.post("/end_replay", json={})
                         except httpx.HTTPError:
                             self.state = "starting" if not self.snapshot else "unavailable"
             await asyncio.sleep(0.045)

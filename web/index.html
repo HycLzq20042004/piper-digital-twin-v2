@@ -1,23 +1,238 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PiPER 双臂仿真控制台</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
-<body><header><div class="brand"><i></i><h1>PiPER <span>双臂仿真控制台</span></h1></div><div class="metrics">
-<strong id="state">连接中</strong><span id="mode">—</span><span>PhysX <b id="hz">—</b> Hz</span>
-<span>UDP 8301 / 8302 <b id="udp">— / —</b> Hz</span></div></header>
-<main><aside>
-<section><h2>仿真进程</h2><label>显示模式<select id="display"><option value="headless">Headless · 后台</option><option value="gui">GUI · 窗口</option></select></label>
-<label class="check"><input id="accept" type="checkbox">允许离线回放</label>
-<div class="row"><button id="start" class="primary">启动</button><button id="stop">停止</button><button id="restart">重启</button></div></section>
-<section><h2>轨迹回放 <small>49 Hz</small></h2><label>录制文件<select id="file"></select></label>
-<label>驱动方式<select id="mapping"><option value="right_only">仅右臂</option><option value="dual_mirror">双臂镜像</option></select></label>
-<label class="inline">回放速度 <output id="speedLabel">1.00×</output></label><input id="speed" aria-label="回放速度" type="range" min=".25" max="2" step=".25" value="1">
-<label class="check"><input type="checkbox" id="loop">循环回放</label>
-<div class="row"><button id="play" class="primary">播放</button><button id="pause">暂停</button><button id="end">停止</button></div>
-<progress id="progress" max="1" value="0"></progress><small id="position">0.0 s</small></section>
-<section><h2>场景控制</h2><div class="row"><button id="home">平滑回零</button><button id="reset">重置道具</button></div>
-<label>总览视角</label><div class="row" id="presets"><button data-value="front">正面</button><button data-value="side">侧面</button><button data-value="top">俯视</button><button data-value="iso">等轴</button></div>
-<label>画面模式</label><div class="row" id="modes"><button data-value="rgb">RGB</button><button data-value="depth">Depth</button></div></section>
-<div id="feedback" role="status"></div></aside>
-<div class="workspace"><div class="sectionTitle"><h2>实时相机</h2><small>RTX &nbsp; / &nbsp; 640 × 480</small></div><div id="views"></div>
-<div class="bottom"><section><h2>双臂遥测</h2><div class="scroll"><table><thead><tr><th rowspan="2">关节</th><th colspan="3">左臂</th><th colspan="3">右臂</th></tr><tr><th>实测</th><th>目标</th><th>误差</th><th>实测</th><th>目标</th><th>误差</th></tr></thead><tbody id="joints"></tbody></table></div></section>
-<section><h2>控制台日志</h2><pre tabindex="0" id="log"></pre></section></div></div></main></body></html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>PiPER · 双臂示教台</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand"><b>PiPER</b><span>双臂示教台</span></div>
+      <div class="status">
+        <i id="lamp"></i><strong id="state">连接中</strong
+        ><span id="authority">离线</span><span>PhysX <b id="hz">—</b> Hz</span>
+      </div>
+    </header>
+    <main>
+      <section class="visual">
+        <div class="bar">
+          <h1>工位监视</h1>
+          <div class="seg" id="colors">
+            <button data-v="rgb">RGB</button
+            ><button data-v="depth">Depth</button>
+          </div>
+        </div>
+        <nav class="seg presets" id="presets" aria-label="总览视角">
+          <button data-v="full_rig">整机全景</button
+          ><button data-v="table_close">桌面特写</button
+          ><button data-v="front">正视</button
+          ><button data-v="side">侧视</button><button data-v="top">俯视</button>
+        </nav>
+        <div class="hero">
+          <img id="overview" src="/stream/overview" alt="整机全景" />
+          <div class="overlay" id="overlay">
+            <div class="launch">
+              <h2 id="welcome">进入仿真工位</h2>
+              <p id="boot">选择显示模式以启动本机 Isaac Sim。</p>
+              <button class="primary" id="quick">
+                一键启动仿真操作台（Headless）</button
+              ><button id="quickGui">以 3D 窗口模式启动（GUI）</button>
+            </div>
+          </div>
+        </div>
+        <div class="feeds">
+          <figure>
+            <img src="/stream/head" alt="头部相机" />
+            <figcaption>头部相机</figcaption>
+          </figure>
+          <figure>
+            <img src="/stream/left_wrist" alt="左腕相机" />
+            <figcaption>左腕相机</figcaption>
+          </figure>
+          <figure>
+            <img src="/stream/right_wrist" alt="右腕相机" />
+            <figcaption>右腕相机</figcaption>
+          </figure>
+        </div>
+      </section>
+      <section class="panel">
+        <nav class="tabs" aria-label="控制面板">
+          <button data-tab="arm" aria-selected="true">机械臂操控</button
+          ><button data-tab="replay">录制与回放</button
+          ><button data-tab="system">系统与遥测</button>
+        </nav>
+        <div class="content" id="arm">
+          <div class="line">
+            <h2>控制对象</h2>
+            <select id="armSelect">
+              <option value="right">右臂</option>
+              <option value="left">左臂</option>
+              <option value="mirror">双臂镜像联动</option>
+            </select>
+          </div>
+          <fieldset>
+            <legend>末端示教器</legend>
+            <div class="line">
+              <select id="frame" aria-label="点动坐标系">
+                <option value="world">世界坐标系</option>
+                <option value="ee">末端坐标系</option></select
+              ><select id="step" aria-label="点动步长">
+                <option value="5">5 mm / 2°</option>
+                <option value="20" selected>20 mm / 5°</option>
+                <option value="50">50 mm / 10°</option>
+              </select>
+            </div>
+            <div class="jog" id="jog"></div>
+            <div class="tcp" id="tcp">TCP　—</div>
+            <label class="keyboard"
+              ><input type="checkbox" id="keys" />键盘点动
+              <small>W/S · X　 A/D · Y　 Q/E · Z　 空格 · 夹爪</small></label
+            >
+            <details>
+              <summary>输入目标 TCP 位姿</summary>
+              <div id="poseInputs"></div>
+              <button id="move" data-control>移动至目标</button>
+            </details>
+          </fieldset>
+          <fieldset>
+            <legend>夹爪</legend>
+            <div class="line">
+              <button id="openGrip" data-control>张开</button
+              ><input
+                id="opening"
+                type="range"
+                min="0"
+                max="70"
+                step="1"
+                aria-label="夹爪开度"
+              /><output id="width">— mm</output
+              ><button id="closeGrip" data-control>夹紧</button>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>关节示教</legend>
+            <div id="sliders"></div>
+          </fieldset>
+          <fieldset>
+            <legend>前中相机云台</legend>
+            <div class="stand">
+              <label
+                >升降 <output id="liftVal"></output
+                ><input
+                  id="lift"
+                  aria-label="升降高度"
+                  type="range"
+                  min="0"
+                  max=".5"
+                  step=".005" /></label
+              ><label
+                >俯仰 <output id="pitchVal"></output
+                ><input
+                  id="pitch"
+                  aria-label="俯仰角"
+                  type="range"
+                  min="-29.79"
+                  max="29.79"
+                  step=".1"
+              /></label>
+            </div>
+          </fieldset>
+          <div class="actions">
+            <button id="ready" class="primary" data-control>作业预备姿</button
+            ><button id="home" data-control>平滑回零</button
+            ><button id="reset" data-control>重置道具</button>
+          </div>
+        </div>
+        <div class="content" id="replay" hidden>
+          <fieldset>
+            <legend>双臂手操录制</legend>
+            <div class="line">
+              <button id="rec" data-control>开始录制</button
+              ><button id="save">停止并保存</button
+              ><output id="frames">0 帧</output>
+            </div>
+            <p id="saved"></p>
+          </fieldset>
+          <fieldset>
+            <legend>轨迹回放</legend>
+            <label>轨迹<select id="files"></select></label
+            ><label
+              >双臂映射<select id="mapping">
+                <option value="right_only">仅右臂</option>
+                <option value="dual_mirror">双臂镜像</option>
+                <option value="recorded">手操双臂原轨迹</option>
+              </select></label
+            >
+            <label
+              >速度 <output id="speedVal">1×</output
+              ><input
+                type="range"
+                id="speed"
+                min=".25"
+                max="2"
+                step=".25"
+                value="1" /></label
+            ><label><input type="checkbox" id="loop" /> 循环</label>
+            <div class="actions">
+              <button id="play" class="primary">播放</button
+              ><button id="pause">暂停</button><button id="end">停止</button>
+            </div>
+            <progress id="progress" max="1" value="0"></progress
+            ><output id="elapsed"></output>
+          </fieldset>
+        </div>
+        <div class="content" id="system" hidden>
+          <fieldset>
+            <legend>仿真进程</legend>
+            <div class="line">
+              <select id="display">
+                <option value="headless">Headless</option>
+                <option value="gui">GUI</option></select
+              ><label
+                ><input
+                  type="checkbox"
+                  id="accept"
+                  checked
+                />允许离线回放</label
+              >
+            </div>
+            <div class="actions">
+              <button id="start">启动</button><button id="stop">停止</button
+              ><button id="restart">重启</button>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>关节遥测</legend>
+            <table>
+              <thead>
+                <tr>
+                  <th>轴</th>
+                  <th colspan="3">左臂</th>
+                  <th colspan="3">右臂</th>
+                </tr>
+                <tr>
+                  <th></th>
+                  <th>实测</th>
+                  <th>目标</th>
+                  <th>误差</th>
+                  <th>实测</th>
+                  <th>目标</th>
+                  <th>误差</th>
+                </tr>
+              </thead>
+              <tbody id="telemetry"></tbody>
+            </table>
+            <small id="udp"></small>
+          </fieldset>
+          <fieldset>
+            <legend>运行日志</legend>
+            <pre id="log" tabindex="0"></pre>
+          </fieldset>
+        </div>
+        <p role="status" id="notice"></p>
+      </section>
+    </main>
+  </body>
+</html>

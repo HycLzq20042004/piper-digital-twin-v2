@@ -1,5 +1,6 @@
 """PiPER v1 UDP feedback. Distances are total finger opening in metres."""
 
+MIRROR = (-1, 1, 1, -1, 1, -1)
 PORTS = {"left": 8301, "right": 8302}
 CAMERAS = ("overview", "head", "left_wrist", "right_wrist")
 

@@ -4,11 +4,11 @@ import asyncio
 import io
 import os
 from contextlib import asynccontextmanager, suppress
-from typing import Literal
+from typing import Annotated, Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageDraw
 from pydantic import BaseModel, Field
@@ -46,13 +46,13 @@ class Options(BaseModel):
 
 class Playback(BaseModel):
     file: str
-    mode: Literal["right_only", "dual_mirror"] = "right_only"
+    mode: Literal["right_only", "dual_mirror", "recorded"] = "right_only"
     speed: float = Field(1, ge=0.25, le=2)
     loop: bool = False
 
 
 class View(BaseModel):
-    preset: Literal["front", "side", "top", "iso"]
+    preset: Literal["full_rig", "table_close", "front", "side", "top", "iso"]
 
 
 class Mode(BaseModel):
@@ -146,6 +146,8 @@ async def pause(options: Pause | None = None):
 async def end_replay():
     async with sim.lock:
         player.stop()
+        if sim.state == "ready":
+            await sim.action("end_replay")
         return player.snapshot()
 
 
@@ -172,6 +174,99 @@ async def preset(view: View):
 async def mode(view: Mode):
     async with sim.lock:
         return await sim.action("stream_mode", view.model_dump())
+
+
+Arm = Literal["left", "right"]
+Selection = Literal["left", "right", "both"]
+Vector3 = Annotated[list[float], Field(min_length=3, max_length=3)]
+Opening = Annotated[float, Field(ge=0, le=0.07)]
+
+
+class Motion(BaseModel):
+    model_config = {"allow_inf_nan": False}
+    arm: Arm
+    mirror_other: bool = False
+
+
+class Joints(Motion):
+    joints_rad: list[float] = Field(min_length=6, max_length=6)
+    gripper_m: Opening
+
+
+class Jog(Motion):
+    delta_xyz_m: Vector3
+    delta_rpy_rad: Vector3
+    frame: Literal["world", "ee"] = "world"
+
+
+class Move(Motion):
+    xyz_m: Vector3
+    rpy_rad: Vector3
+    frame: Literal["world", "ee"] = "world"
+
+
+class Gripper(BaseModel):
+    arm: Selection
+    opening_m: Opening
+
+
+class Pose(BaseModel):
+    arm: Selection
+    preset: Literal["home", "ready_work"]
+
+
+class Stand(BaseModel):
+    lift_m: float = Field(ge=0, le=0.5)
+    pitch_rad: float = Field(ge=-0.52, le=0.52)
+
+
+async def manual(name, options):
+    async with sim.lock:
+        player.stop()
+        return await sim.action(name, options.model_dump())
+
+
+@app.post("/api/control/joints")
+async def joints(options: Joints):
+    return await manual("joints", options)
+
+
+@app.post("/api/control/cartesian_jog")
+async def jog(options: Jog):
+    return await manual("cartesian_jog", options)
+
+
+@app.post("/api/control/move_tcp")
+async def move(options: Move):
+    return await manual("move_tcp", options)
+
+
+@app.post("/api/control/gripper")
+async def gripper(options: Gripper):
+    return await manual("gripper", options)
+
+
+@app.post("/api/control/pose_preset")
+async def pose(options: Pose):
+    return await manual("pose_preset", options)
+
+
+@app.post("/api/control/camera_stand")
+async def stand(options: Stand):
+    async with sim.lock:
+        return await sim.action("camera_stand", options.model_dump())
+
+
+@app.post("/api/record/start")
+async def start_record():
+    async with sim.lock:
+        return await sim.action("record_start")
+
+
+@app.post("/api/record/stop")
+async def stop_record():
+    async with sim.lock:
+        return await sim.action("record_stop")
 
 
 def offline_image():
@@ -228,6 +323,14 @@ async def telemetry(ws: WebSocket):
             await asyncio.sleep(max(0, deadline - asyncio.get_running_loop().time()))
     except (WebSocketDisconnect, OSError):
         pass
+
+
+@app.get("/preview/full_rig.jpg")
+async def full_rig_preview():
+    image = ROOT / "evidence/snapshots/full_rig.jpg"
+    if not image.is_file():
+        raise HTTPException(404)
+    return FileResponse(image, media_type="image/jpeg")
 
 
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")

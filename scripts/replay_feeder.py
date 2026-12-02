@@ -8,22 +8,26 @@ import time
 from pathlib import Path
 
 if __package__:
-    from .wire import PORTS, valid_packet
+    from .wire import MIRROR, PORTS, valid_packet
 else:
-    from wire import PORTS, valid_packet
+    from wire import MIRROR, PORTS, valid_packet
 
 EVIDENCE = Path(__file__).resolve().parents[2] / "piper_digital_twin_20261103" / "evidence"
-MIRROR = (-1, 1, 1, -1, 1, -1)
+MANUAL = Path(__file__).resolve().parents[1] / "evidence/manual_recordings"
 
 
 def recordings():
     items = []
-    for path in EVIDENCE.glob("*.jsonl"):
-        if path.resolve().parent != EVIDENCE or not path.is_file():
+    for path in (*EVIDENCE.glob("*.jsonl"), *MANUAL.glob("*.jsonl")):
+        if path.resolve().parent != path.parent or not path.is_file():
             continue
         stat = path.stat()
         if stat.st_size:
-            items.append({"name": path.name, "bytes": stat.st_size, "modified_ns": stat.st_mtime_ns})
+            manual = path.parent == MANUAL
+            name = "manual_recordings/" + path.name if manual else path.name
+            items.append(
+                {"name": name, "manual": manual, "bytes": stat.st_size, "modified_ns": stat.st_mtime_ns}
+            )
     return sorted(items, key=lambda item: item["modified_ns"], reverse=True)
 
 
@@ -32,7 +36,8 @@ def load_samples(name):
         raise ValueError("Unknown recording")
     samples = []
     previous = 0
-    with (EVIDENCE / name).open(encoding="utf-8") as stream:
+    path = MANUAL / Path(name).name if name.startswith("manual_recordings/") else EVIDENCE / name
+    with path.open(encoding="utf-8") as stream:
         for line in stream:
             if not line.strip():
                 continue
@@ -48,6 +53,11 @@ def load_samples(name):
             ):
                 raise ValueError("Invalid feedback or non-monotonic source clock")
             previous = stamp
+            if "left_packet" in row:
+                left = row["left_packet"]
+                if not valid_packet(left, ["slave-feedback:can_left"]) or left.get("source_mono_ns") != stamp:
+                    raise ValueError("Invalid paired left-arm sample")
+                packet["_left"] = left
             samples.append((stamp, packet))
     if len(samples) < 2:
         raise ValueError("At least two samples required")
@@ -67,7 +77,9 @@ class Replay:
             return self.state.copy()
 
     def start(self, name, samples, speed, mode, loop):
-        if mode not in ("right_only", "dual_mirror") or not 0.25 <= speed <= 2:
+        if mode == "recorded" and "_left" not in samples[0][1]:
+            raise ValueError("This trajectory contains only a right arm")
+        if mode not in ("right_only", "dual_mirror", "recorded") or not 0.25 <= speed <= 2:
             raise ValueError("Invalid replay parameters")
         self.stop()
         with self.cv:
@@ -127,10 +139,14 @@ class Replay:
                         if delay > 0:
                             self.cv.wait(delay / 1e9)
                             continue
-                        sides = PORTS if state["mode"] == "dual_mirror" else ("right",)
+                        sides = PORTS if state["mode"] != "right_only" else ("right",)
                         for side in sides:
-                            data = dict(packet, source=f"replay:can_{side}")
-                            if side == "left":
+                            original = (
+                                packet["_left"] if side == "left" and state["mode"] == "recorded" else packet
+                            )
+                            data = dict(original, source=f"replay:can_{side}")
+                            data.pop("_left", None)
+                            if side == "left" and state["mode"] == "dual_mirror":
                                 data["joints_rad"] = [a * b for a, b in zip(MIRROR, packet["joints_rad"])]
                             sock.sendto(json.dumps(data).encode(), ("127.0.0.1", PORTS[side]))
                         state.update(elapsed_s=elapsed / 1e9, progress=elapsed / 1e9 / state["duration_s"])
@@ -149,7 +165,7 @@ class Replay:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", nargs="?")
-    parser.add_argument("--mode", choices=["dual_mirror", "right_only"], default="right_only")
+    parser.add_argument("--mode", choices=["dual_mirror", "right_only", "recorded"], default="right_only")
     parser.add_argument("--speed", type=float, default=1)
     parser.add_argument("--loop", action="store_true")
     args = parser.parse_args()

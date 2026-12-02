@@ -48,16 +48,19 @@ class Bridge:
                 if valid_packet(packet, sources):
                     with self.lock:
                         self.arrivals[side].append(time.monotonic())
-                        self.latest[side] = packet
+                        family = "udp_live" if packet["source"].startswith("slave-feedback:") else "replay"
+                        self.latest.setdefault(family, {})[side] = packet
             except (TimeoutError, ValueError, UnicodeError, RecursionError, TypeError):
                 continue
             except OSError:
                 return
 
-    def take(self):
+    def take(self, mode=None):
         with self.lock:
             packets, self.latest = self.latest, {}
-            return packets
+            if mode == "idle":
+                return packets.get("udp_live") or packets.get("replay", {})
+            return packets.get(mode, {})
 
     def rates(self):
         cutoff = time.monotonic() - 1
