@@ -5,3 +5,4 @@ runtime/
 *.log
 evidence/*.png
 evidence/*.gif
+assets/upstream_official/
