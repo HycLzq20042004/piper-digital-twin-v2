@@ -1,0 +1,46 @@
+#usda 1.0
+(
+    customLayerData = {
+        string purpose = "Official v2 STL geometry, metres, static triangle collisions; no whole-stand convex hull"
+        string source_commit = "761b493385760fb4f777d1672fab46f7d23c8cf1"
+    }
+    defaultPrim = "Stand"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "Stand" (
+    prepend references = @geometry.usdc@
+)
+{
+    def Material "StandMetal"
+    {
+        token outputs:surface.connect = </Stand/StandMetal/Preview.outputs:surface>
+
+        def Shader "Preview"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (0.14, 0.16, 0.19)
+            float inputs:metallic = 0.65
+            float inputs:roughness = 0.35
+            token outputs:surface
+        }
+    }
+
+    over "Frame" (
+        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI", "MaterialBindingAPI"]
+    )
+    {
+        rel material:binding = </Stand/StandMetal>
+        uniform token physics:approximation = "none"
+    }
+
+    over "CameraBracket" (
+        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI", "MaterialBindingAPI"]
+    )
+    {
+        rel material:binding = </Stand/StandMetal>
+        uniform token physics:approximation = "none"
+    }
+}
+

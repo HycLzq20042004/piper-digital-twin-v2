@@ -1,0 +1,310 @@
+#usda 1.0
+(
+    customLayerData = {
+        double arm_spacing_m = 0.6
+        string coordinate_frame = "REP-103"
+        string piper_asset_sha256 = "dc5a57e1348e0f43885ff0396674ced5d2f4b2d3be16ad84dc55449d2b33853e"
+        string purpose = "Workstation rig + dual full-physics PiPER arms (/World/LeftArm, /World/RightArm) + 3 reserved camera mount Xforms."
+        string schema = "piper-digital-twin-rig-v2"
+    }
+    defaultPrim = "World"
+    endTimeCode = 3600
+    metersPerUnit = 1
+    startTimeCode = 0
+    timeCodesPerSecond = 60
+    upAxis = "Z"
+)
+
+def Xform "World"
+{
+    def Xform "WorkstationRig" (
+        prepend references = @./workstation_rig.usda@
+    )
+    {
+        over "Gantry"
+        {
+            def Xform "HeadCameraMount" (
+                customData = {
+                    bool calibrated = 0
+                    string camera_name = "head_camera"
+                    string hardware_model = "DC1"
+                    string intrinsics_json = '{"rgb": {"resolution_wh": [640, 480], "fx": 489.0846707498837, "fy": 488.71922931662675, "cx": 317.65991146687884, "cy": 210.12493481002448, "distortion_model": "opencvPinhole", "distortion_k1_k2_p1_p2_k3": [0.10831051727258434, -0.26457336154702016, 0.0002732286911649347, -0.0014337877872859308, 0.19762837032428712], "clipping_range_m": [0.01, 20.0]}, "depth": {"resolution_wh": [640, 400], "fx": 476.9180908203125, "fy": 476.9180908203125, "cx": 321.1622314453125, "cy": 198.07241821289062, "distortion_k1_k2_p1_p2_k3": [0.0, 0.0, 0.0, 0.0, 0.0], "baseline_to_rgb_xyz_m": [-0.029977628707885742, 0.00021935606002807618, -0.0001848243772983551]}}'
+                    string role = "front"
+                    string serial = "CC1T35300NZ"
+                }
+            )
+            {
+                quatd xformOp:orient = (0.677649, 0.20197, 0.20197, 0.677649)
+                double3 xformOp:translate = (0.5, 0, 1.938)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+            }
+        }
+    }
+
+    def Xform "LeftArm" (
+        prepend references = @../assets/piper.usdc@
+    )
+    {
+        quatd xformOp:orient = (1, 0, 0, 0)
+        double3 xformOp:translate = (-0.45, 0.3, 0.788)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+
+        over "joints"
+        {
+            over "joint1" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.6981317
+                float drive:angular:physics:maxForce = 100
+                float drive:angular:physics:stiffness = 13.962634
+                float drive:angular:physics:targetPosition = 0
+                float drive:angular:physics:targetVelocity = 0
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint2" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.6981317
+                float drive:angular:physics:maxForce = 100
+                float drive:angular:physics:stiffness = 13.962634
+                float drive:angular:physics:targetPosition = 0
+                float drive:angular:physics:targetVelocity = 0
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint3" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.6981317
+                float drive:angular:physics:maxForce = 100
+                float drive:angular:physics:stiffness = 13.962634
+                float drive:angular:physics:targetPosition = 0
+                float drive:angular:physics:targetVelocity = 0
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint4" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.20943952
+                float drive:angular:physics:maxForce = 100
+                float drive:angular:physics:stiffness = 3.4906585
+                float drive:angular:physics:targetPosition = 0
+                float drive:angular:physics:targetVelocity = 0
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint5" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.20943952
+                float drive:angular:physics:maxForce = 100
+                float drive:angular:physics:stiffness = 3.4906585
+                float drive:angular:physics:targetPosition = 0
+                float drive:angular:physics:targetVelocity = 0
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint6" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.20943952
+                float drive:angular:physics:maxForce = 100
+                float drive:angular:physics:stiffness = 3.4906585
+                float drive:angular:physics:targetPosition = 0
+                float drive:angular:physics:targetVelocity = 0
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint7" (
+                prepend apiSchemas = ["PhysicsDriveAPI:linear"]
+            )
+            {
+                float drive:linear:physics:damping = 8
+                float drive:linear:physics:maxForce = 10
+                float drive:linear:physics:stiffness = 600
+                float drive:linear:physics:targetPosition = 0
+                float drive:linear:physics:targetVelocity = 0
+                uniform token drive:linear:physics:type = "force"
+            }
+
+            over "joint8" (
+                prepend apiSchemas = ["PhysicsDriveAPI:linear"]
+            )
+            {
+                float drive:linear:physics:damping = 8
+                float drive:linear:physics:maxForce = 10
+                float drive:linear:physics:stiffness = 600
+                float drive:linear:physics:targetPosition = 0
+                float drive:linear:physics:targetVelocity = 0
+                uniform token drive:linear:physics:type = "force"
+            }
+        }
+
+        over "gripper_base"
+        {
+            def Xform "TCP"
+            {
+                double3 xformOp:translate = (0, 0, 0.12)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+
+            def Xform "LeftWristCameraMount" (
+                customData = {
+                    bool calibrated = 0
+                    string camera_name = "left_wrist_camera"
+                    string hardware_model = "DC1"
+                    string intrinsics_json = '{"rgb": {"resolution_wh": [640, 480], "fx": 489.66999749852386, "fy": 489.60294509680307, "cx": 311.65358274578875, "cy": 213.38948601800175, "distortion_model": "opencvPinhole", "distortion_k1_k2_p1_p2_k3": [0.09648524927386017, -0.20091882224388424, -2.9934470957524483e-05, -0.0007959436030286672, 0.11550810172333167], "clipping_range_m": [0.01, 20.0]}, "depth": {"resolution_wh": [640, 400], "fx": 476.0519714355469, "fy": 476.0519714355469, "cx": 325.6129150390625, "cy": 196.60256958007812, "distortion_k1_k2_p1_p2_k3": [0.0, 0.0, 0.0, 0.0, 0.0], "baseline_to_rgb_xyz_m": [-0.030121301651000975, -2.6964221149683e-05, 5.6479062885046006e-05]}}'
+                    string role = "left"
+                    string serial = "CC1T35300R3"
+                }
+            )
+            {
+                quatd xformOp:orient = (0.287137, -0.039081, 0.948348, 0.129076)
+                double3 xformOp:translate = (0.08, 0.04, 0.025)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+            }
+        }
+    }
+
+    def Xform "RightArm" (
+        prepend references = @../assets/piper.usdc@
+    )
+    {
+        quatd xformOp:orient = (1, 0, 0, 0)
+        double3 xformOp:translate = (-0.45, -0.3, 0.788)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+
+        over "joints"
+        {
+            over "joint1" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.6981317
+                float drive:angular:physics:maxForce = 100
+                float drive:angular:physics:stiffness = 13.962634
+                float drive:angular:physics:targetPosition = 0
+                float drive:angular:physics:targetVelocity = 0
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint2" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.6981317
+                float drive:angular:physics:maxForce = 100
+                float drive:angular:physics:stiffness = 13.962634
+                float drive:angular:physics:targetPosition = 0
+                float drive:angular:physics:targetVelocity = 0
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint3" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.6981317
+                float drive:angular:physics:maxForce = 100
+                float drive:angular:physics:stiffness = 13.962634
+                float drive:angular:physics:targetPosition = 0
+                float drive:angular:physics:targetVelocity = 0
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint4" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.20943952
+                float drive:angular:physics:maxForce = 100
+                float drive:angular:physics:stiffness = 3.4906585
+                float drive:angular:physics:targetPosition = 0
+                float drive:angular:physics:targetVelocity = 0
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint5" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.20943952
+                float drive:angular:physics:maxForce = 100
+                float drive:angular:physics:stiffness = 3.4906585
+                float drive:angular:physics:targetPosition = 0
+                float drive:angular:physics:targetVelocity = 0
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint6" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.20943952
+                float drive:angular:physics:maxForce = 100
+                float drive:angular:physics:stiffness = 3.4906585
+                float drive:angular:physics:targetPosition = 0
+                float drive:angular:physics:targetVelocity = 0
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint7" (
+                prepend apiSchemas = ["PhysicsDriveAPI:linear"]
+            )
+            {
+                float drive:linear:physics:damping = 8
+                float drive:linear:physics:maxForce = 10
+                float drive:linear:physics:stiffness = 600
+                float drive:linear:physics:targetPosition = 0
+                float drive:linear:physics:targetVelocity = 0
+                uniform token drive:linear:physics:type = "force"
+            }
+
+            over "joint8" (
+                prepend apiSchemas = ["PhysicsDriveAPI:linear"]
+            )
+            {
+                float drive:linear:physics:damping = 8
+                float drive:linear:physics:maxForce = 10
+                float drive:linear:physics:stiffness = 600
+                float drive:linear:physics:targetPosition = 0
+                float drive:linear:physics:targetVelocity = 0
+                uniform token drive:linear:physics:type = "force"
+            }
+        }
+
+        over "gripper_base"
+        {
+            def Xform "TCP"
+            {
+                double3 xformOp:translate = (0, 0, 0.12)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+
+            def Xform "RightWristCameraMount" (
+                customData = {
+                    bool calibrated = 0
+                    string camera_name = "right_wrist_camera"
+                    string hardware_model = "DC1"
+                    string intrinsics_json = '{"rgb": {"resolution_wh": [640, 480], "fx": 491.6919588614681, "fy": 491.41303712321013, "cx": 320.44239656422417, "cy": 218.30970286634962, "distortion_model": "opencvPinhole", "distortion_k1_k2_p1_p2_k3": [0.08777462866307274, -0.12247145047230616, -0.0013158904595945917, -0.00031589239032958307, -0.06995884775224073], "clipping_range_m": [0.01, 20.0]}, "depth": {"resolution_wh": [640, 400], "fx": 476.63665771484375, "fy": 476.63665771484375, "cx": 324.41778564453125, "cy": 200.2915496826172, "distortion_k1_k2_p1_p2_k3": [0.0, 0.0, 0.0, 0.0, 0.0], "baseline_to_rgb_xyz_m": [-0.029790910720825195, -0.0001579873263835907, -0.00019334667921066284]}}'
+                    string role = "right"
+                    string serial = "CC1T353005P"
+                }
+            )
+            {
+                quatd xformOp:orient = (0.287137, -0.039081, 0.948348, 0.129076)
+                double3 xformOp:translate = (0.08, 0.04, 0.025)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+            }
+        }
+    }
+}
+

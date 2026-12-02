@@ -1,0 +1,84 @@
+#usda 1.0
+(
+    customLayerData = {
+        bool measured_workcell = 0
+        bool physics_runtime_verified = 0
+        string purpose = "Illustrative scene assets; not a validated AgileX digital twin"
+    }
+    defaultPrim = "Table"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "Table"
+{
+    def Cube "Top" (
+        prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+    )
+    {
+        rel material:binding:physics = </Table/PhysicsMaterial>
+        color3f[] primvars:displayColor = [(0.52, 0.42, 0.31)]
+        double size = 1
+        float3 xformOp:scale = (1.2, 0.8, 0.04)
+        double3 xformOp:translate = (0, 0, 0.76)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "Leg0" (
+        prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+    )
+    {
+        rel material:binding:physics = </Table/PhysicsMaterial>
+        color3f[] primvars:displayColor = [(0.18, 0.18, 0.2)]
+        double size = 1
+        float3 xformOp:scale = (0.05, 0.05, 0.74)
+        double3 xformOp:translate = (0.575, 0.375, 0.37)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "Leg1" (
+        prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+    )
+    {
+        rel material:binding:physics = </Table/PhysicsMaterial>
+        color3f[] primvars:displayColor = [(0.18, 0.18, 0.2)]
+        double size = 1
+        float3 xformOp:scale = (0.05, 0.05, 0.74)
+        double3 xformOp:translate = (0.575, -0.375, 0.37)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "Leg2" (
+        prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+    )
+    {
+        rel material:binding:physics = </Table/PhysicsMaterial>
+        color3f[] primvars:displayColor = [(0.18, 0.18, 0.2)]
+        double size = 1
+        float3 xformOp:scale = (0.05, 0.05, 0.74)
+        double3 xformOp:translate = (-0.575, 0.375, 0.37)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "Leg3" (
+        prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+    )
+    {
+        rel material:binding:physics = </Table/PhysicsMaterial>
+        color3f[] primvars:displayColor = [(0.18, 0.18, 0.2)]
+        double size = 1
+        float3 xformOp:scale = (0.05, 0.05, 0.74)
+        double3 xformOp:translate = (-0.575, -0.375, 0.37)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Material "PhysicsMaterial" (
+        prepend apiSchemas = ["PhysicsMaterialAPI"]
+    )
+    {
+        float physics:dynamicFriction = 0.4
+        float physics:restitution = 0
+        float physics:staticFriction = 0.5
+    }
+}
+

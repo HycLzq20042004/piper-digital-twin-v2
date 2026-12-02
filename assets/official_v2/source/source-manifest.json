@@ -1,0 +1,72 @@
+[
+  {
+    "local_path": "v2/README.md",
+    "source_url": "https://github.com/agilexrobotics/dual_piper/blob/761b493385760fb4f777d1672fab46f7d23c8cf1/README.md",
+    "git_blob_sha1": "9910aae1d2a935a5998eec877c369fe984189d22",
+    "bytes": 323,
+    "sha256": "075839611e3e6439c88989dadd0d9a0eb6d186433f48822c8c8c4a4ba0941042"
+  },
+  {
+    "local_path": "v2/dual_piper_v2/urdf/dual_piper_v2.xacro",
+    "source_url": "https://github.com/agilexrobotics/dual_piper/blob/761b493385760fb4f777d1672fab46f7d23c8cf1/dual_piper_v2/urdf/dual_piper_v2.xacro",
+    "git_blob_sha1": "1bebce0cbe6a3cceb1751564a4a739daf6991f44",
+    "bytes": 740,
+    "sha256": "0f0ed764bcd842ae96ccd29767b983a786bb74fc331eb78379b2d68a8501b770"
+  },
+  {
+    "local_path": "v2/dual_piper_v2/urdf/dual_piper_v2.urdf",
+    "source_url": "https://github.com/agilexrobotics/dual_piper/blob/761b493385760fb4f777d1672fab46f7d23c8cf1/dual_piper_v2/urdf/dual_piper_v2.urdf",
+    "git_blob_sha1": "6fb317f7179207f70ca1356a1de593563d777a3a",
+    "bytes": 2498,
+    "sha256": "a8700366f068d6e2544a2928d7a5760c4fc6d3de6244499c734f7a40bf8ce8b9"
+  },
+  {
+    "local_path": "v2/dual_piper_v2/urdf/dual_piper_v2.csv",
+    "source_url": "https://github.com/agilexrobotics/dual_piper/blob/761b493385760fb4f777d1672fab46f7d23c8cf1/dual_piper_v2/urdf/dual_piper_v2.csv",
+    "git_blob_sha1": "18c18de2df2d780bfe16be4e0bdeb75e2bdf931c",
+    "bytes": 1635,
+    "sha256": "407efa7ea929291fd4a62eb7eb8021f97b766c87a941363c1d8632c1f29d8336"
+  },
+  {
+    "local_path": "v2/dual_piper_v2/urdf/piper_fr.urdf",
+    "source_url": "https://github.com/agilexrobotics/dual_piper/blob/761b493385760fb4f777d1672fab46f7d23c8cf1/dual_piper_v2/urdf/piper_fr.urdf",
+    "git_blob_sha1": "5df5a013310a530e6ede644278d35eb7829b1330",
+    "bytes": 11953,
+    "sha256": "d6b72771a83bae1826b61efb3db4912fdec1d9f84700693092a4f4742b221b3b"
+  },
+  {
+    "local_path": "v2/dual_piper_v2/meshes/base_link.STL",
+    "source_url": "https://github.com/agilexrobotics/dual_piper/blob/761b493385760fb4f777d1672fab46f7d23c8cf1/dual_piper_v2/meshes/base_link.STL",
+    "git_blob_sha1": "90c9d0200f7ca2496d4a006a1c54353fed1b3a3b",
+    "bytes": 83284,
+    "sha256": "29da469d1a02820e46ea96cdad26fbf8065265eb8331d101c3c5404dc30ffb97"
+  },
+  {
+    "local_path": "v2/dual_piper_v2/meshes/lifting_camera_Link.STL",
+    "source_url": "https://github.com/agilexrobotics/dual_piper/blob/761b493385760fb4f777d1672fab46f7d23c8cf1/dual_piper_v2/meshes/lifting_camera_Link.STL",
+    "git_blob_sha1": "fbf90dde090969ce2ce227f5dbd9617839eec262",
+    "bytes": 16884,
+    "sha256": "abda22d433c49568ca037388f71d500a027efd8c7ba3c862159e232e14cb8447"
+  },
+  {
+    "local_path": "master/README.md",
+    "source_url": "https://github.com/agilexrobotics/dual_piper/blob/3c9c0bab525c56015ab274d996a6a11c5faae0ae/README.md",
+    "git_blob_sha1": "65478be26871c6296b07d96079a2ff88f88fb5b4",
+    "bytes": 318,
+    "sha256": "a4f2905789f0cad6bce9418a364bb20987a62a83a24567e4864268510f7c4718"
+  },
+  {
+    "local_path": "master/dual_piper/urdf/dual_piper.xacro",
+    "source_url": "https://github.com/agilexrobotics/dual_piper/blob/3c9c0bab525c56015ab274d996a6a11c5faae0ae/dual_piper/urdf/dual_piper.xacro",
+    "git_blob_sha1": "b8cd4d838222356d6caa238a9365f03ceb2441df",
+    "bytes": 729,
+    "sha256": "2f57d8111dda2597b2bd0446a488a8671c48f98193eb19fe9ed18dfc645594e5"
+  },
+  {
+    "local_path": "master/dual_piper/urdf/dual_piper.urdf",
+    "source_url": "https://github.com/agilexrobotics/dual_piper/blob/3c9c0bab525c56015ab274d996a6a11c5faae0ae/dual_piper/urdf/dual_piper.urdf",
+    "git_blob_sha1": "a05942950c9c6d0a7b9e9bef4a35489763c056d0",
+    "bytes": 3585,
+    "sha256": "e28de4f7bc54d5f39d67a4e56634ff4f8fa92cabd513400f3036eaee0284dafc"
+  }
+]

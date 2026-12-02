@@ -1,0 +1,242 @@
+# PiPER Digital Twin v2 — 外置工位与相机标定配置文件
+# 严格遵循 REP-103 右手坐标系：
+#   世界地面 Z = 0，正前方 +X，左臂 +Y，右臂 -Y，向上 +Z，长度单位：米（m）
+# 所有待后续实机测量/标定的几何与外参均集中在此文件，修改后重跑：
+#   D:\IsaacSim\6.2.0\python.bat scripts\build_workstation_stage.py
+
+schema: piper-digital-twin-rig-v2
+coordinate_frame: REP-103  # +X forward, +Y left, +Z up, ground Z=0
+
+physics:
+  time_codes_per_second: 60.0
+  time_steps_per_second: 120
+  gravity_direction: [0.0, 0.0, -1.0]
+  gravity_magnitude: 9.81
+  solver_type: TGS
+  enable_ccd: true
+  enable_stabilization: true
+  enable_gpu_dynamics: false
+  contact_offset_m: 0.001
+  rest_offset_m: 0.0
+
+workstation:
+  as_built_calibrated: false
+  table:
+    # 合并参考：
+    # - OfficialV2_04/table.usda 原版为 1.20 x 0.80 x 0.78 m，OfficialV2_04.usda 覆写宽至 1.00 m
+    # - lab_table_v1.usd 为 1.20 x 0.80 x 0.75 m（四腿四横梁结构，原件缺桌腿/横梁碰撞体）
+    # v2 默认采用 1.20 x 1.00 x 0.78 m + 四腿四横梁全碰撞体；如需匹配 0.75 m 实测桌高仅改 top_z_m
+    size_xyz_m: [1.20, 1.00, 0.04]
+    center_xy_m: [0.0, 0.0]
+    top_z_m: 0.78
+    leg_size_xy_m: [0.05, 0.05]
+    leg_inset_xy_m: [0.06, 0.06]      # 相对桌边缘内缩，参考 lab_table_v1.usd 结构
+    beam_cross_section_m: [0.04, 0.04] # 桌下四条加固横梁（全部启用碰撞体）
+    material:
+      diffuse_color_rgb: [0.22, 0.25, 0.29]
+      roughness: 0.85                  # 哑光防强反光
+      metallic: 0.05
+      static_friction: 0.85
+      dynamic_friction: 0.75
+      restitution: 0.0
+    frame_color_rgb: [0.16, 0.17, 0.19]
+
+  official_stand:
+    enabled: true
+    asset_rel_path: ../assets/official_v2/stand.usda
+    # 官方 dual_piper v2 支架（geometry.usdc）：底板厚 8 mm (local Z in [-0.008, 0.0])，宽 0.720 m (Y in [-0.36, +0.36])
+    # 支架原点置于桌面上方 +0.008 m，使底板底面紧贴桌面 Z = top_z_m，顶面为 Z = top_z_m + 0.008
+    plate_thickness_m: 0.008
+    origin_xy_m: [-0.4575, 0.0]
+    mount_offset_x_m: 0.0075           # 官方 CAD 安装孔相对支架原点 X 偏移 (+0.0075 m -> X = -0.450 m)
+    official_cad_spacing_m: 0.600      # 固定 CAD 支架默认孔距 0.600 m；若 arms.spacing_m 改为 0.650 m，底座外缘将超出底板各 5 mm
+    stand_plate_half_width_y_m: 0.360
+
+  gantry:
+    # 顶部相机铝型材龙门架（4040 铝型材）：立柱置于桌后两侧外缘，与支架及双臂零位完全无干涉
+    enabled: true
+    profile_size_m: 0.04
+    rear_x_m: -0.56                    # 距桌后缘 (-0.60 m) 内缩 40 mm
+    upright_half_span_y_m: 0.46        # 跨距 0.92 m，位于 0.72 m 支架与 0.60/0.65 m 双臂外侧
+    height_above_table_m: 1.204        # 桌面上方 1.204 m -> 顶梁底面 1.944 m，安装板底面 1.938 m（精准贴合 head_camera Z）
+    boom_forward_end_x_m: 0.54         # 前伸悬臂至 X = +0.54 m，覆盖 head_camera 标称位置 X = +0.50 m
+    camera_plate_size_xyz_m: [0.08, 0.08, 0.006]
+    camera_plate_x_m: 0.50
+    color_rgb: [0.68, 0.70, 0.73]
+
+arms:
+  # 默认 0.600 m 匹配官方 dual_piper v2 支架；可改为 0.650 m 匹配 digital_twin / point1_smooth 间距
+  # 注意：切为 0.650 m 时，官方固定 CAD 支架 (宽 0.720 m) 在左右外侧会被 80 mm 宽的 base_link 超出 5 mm
+  spacing_m: 0.600
+  base_x_m: -0.450                     # = workstation.official_stand.origin_xy_m[0] + mount_offset_x_m
+  mount_z_offset_above_table_m: 0.008  # 落在官方支架 8 mm 底板上表面 (0.780 + 0.008 = 0.788 m)
+  asset_rel_path: ../assets/piper.usdc
+  expected_asset_sha256: dc5a57e1348e0f43885ff0396674ced5d2f4b2d3be16ad84dc55449d2b33853e
+  tcp_offset_local_m: [0.0, 0.0, 0.12]
+  left:
+    prim_path: /World/LeftArm
+    side_sign_y: 1.0                   # REP-103：左臂在 +Y
+    orientation_quat_wxyz: [1.0, 0.0, 0.0, 0.0]
+  right:
+    prim_path: /World/RightArm
+    side_sign_y: -1.0                  # REP-103：右臂在 -Y
+    orientation_quat_wxyz: [1.0, 0.0, 0.0, 0.0]
+  initial_joints_rad_or_m: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  drives_si:
+    # SI 单位：J1-J6 为 N*m/rad 与 N*m*s/rad（写入 USD Angular Drive 时脚本自动乘 pi/180 换算为 per-deg）
+    # J7-J8 为 N/m 与 N*s/m
+    stiffness: [800.0, 800.0, 800.0, 200.0, 200.0, 200.0, 600.0, 600.0]
+    damping: [40.0, 40.0, 40.0, 12.0, 12.0, 12.0, 8.0, 8.0]
+    max_force: [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 10.0, 10.0]
+
+cameras:
+  # 外参来源：沿用 point1_zero_home_smooth 视角并严格换算至 REP-103；全部显式标记 calibrated: false
+  # 内参来源：提取自 real-to-sim-stage1-20261020/project/assets/real-camera-rigs/{front,left,right}_*.usda
+  head_camera:
+    calibrated: false
+    role: front
+    hardware_model: DC1
+    serial: CC1T35300NZ
+    parent_prim_path: /World/WorkstationRig/Gantry
+    mount_prim_name: HeadCameraMount
+    # 由 point1_smooth 相对双臂中点 (+0.95, 0.0, +1.15) -> (+0.25, 0.0, +0.08) 换算至 REP-103
+    extrinsics:
+      frame_convention: USD_CAMERA_LOOKAT  # +X right, +Y up, -Z forward
+      position_xyz_m: [0.500000, 0.000000, 1.938000]
+      orientation_quat_wxyz: [0.677649, 0.201970, 0.201970, 0.677649]
+      look_at_target_world_m: [-0.200000, 0.000000, 0.868000]
+      look_at_up: [0.0, 0.0, 1.0]
+      relative_to_arms_midpoint_eye_m: [0.95, 0.0, 1.15]
+      relative_to_arms_midpoint_target_m: [0.25, 0.0, 0.08]
+    intrinsics:
+      rgb:
+        resolution_wh: [640, 480]
+        fx: 489.0846707498837
+        fy: 488.71922931662675
+        cx: 317.65991146687884
+        cy: 210.12493481002448
+        distortion_model: opencvPinhole
+        distortion_k1_k2_p1_p2_k3: [0.10831051727258434, -0.26457336154702016, 0.0002732286911649347, -0.0014337877872859308, 0.19762837032428712]
+        clipping_range_m: [0.01, 20.0]
+      depth:
+        resolution_wh: [640, 400]
+        fx: 476.9180908203125
+        fy: 476.9180908203125
+        cx: 321.1622314453125
+        cy: 198.07241821289062
+        distortion_k1_k2_p1_p2_k3: [0.0, 0.0, 0.0, 0.0, 0.0]
+        baseline_to_rgb_xyz_m: [-0.029977628707885742, 0.00021935606002807618, -0.0001848243772983551]
+
+  left_wrist_camera:
+    calibrated: false
+    role: left
+    hardware_model: DC1
+    serial: CC1T35300R3
+    parent_prim_path: /World/LeftArm/gripper_base
+    mount_prim_name: LeftWristCameraMount
+    extrinsics:
+      frame_convention: USD_CAMERA_LOOKAT
+      position_xyz_m: [0.080000, 0.040000, 0.025000]
+      orientation_quat_wxyz: [0.287137, -0.039081, 0.948348, 0.129076]
+      look_at_target_local_m: [0.0, 0.0, 0.145]
+      look_at_up: [0.0, 1.0, 0.0]
+    intrinsics:
+      rgb:
+        resolution_wh: [640, 480]
+        fx: 489.66999749852386
+        fy: 489.60294509680307
+        cx: 311.65358274578875
+        cy: 213.38948601800175
+        distortion_model: opencvPinhole
+        distortion_k1_k2_p1_p2_k3: [0.09648524927386017, -0.20091882224388424, -0.000029934470957524483, -0.0007959436030286672, 0.11550810172333167]
+        clipping_range_m: [0.01, 20.0]
+      depth:
+        resolution_wh: [640, 400]
+        fx: 476.0519714355469
+        fy: 476.0519714355469
+        cx: 325.6129150390625
+        cy: 196.60256958007812
+        distortion_k1_k2_p1_p2_k3: [0.0, 0.0, 0.0, 0.0, 0.0]
+        baseline_to_rgb_xyz_m: [-0.030121301651000975, -0.000026964221149683, 0.000056479062885046006]
+
+  right_wrist_camera:
+    calibrated: false
+    role: right
+    hardware_model: DC1
+    serial: CC1T353005P
+    parent_prim_path: /World/RightArm/gripper_base
+    mount_prim_name: RightWristCameraMount
+    extrinsics:
+      frame_convention: USD_CAMERA_LOOKAT
+      position_xyz_m: [0.080000, 0.040000, 0.025000]
+      orientation_quat_wxyz: [0.287137, -0.039081, 0.948348, 0.129076]
+      look_at_target_local_m: [0.0, 0.0, 0.145]
+      look_at_up: [0.0, 1.0, 0.0]
+    intrinsics:
+      rgb:
+        resolution_wh: [640, 480]
+        fx: 491.6919588614681
+        fy: 491.41303712321013
+        cx: 320.44239656422417
+        cy: 218.30970286634962
+        distortion_model: opencvPinhole
+        distortion_k1_k2_p1_p2_k3: [0.08777462866307274, -0.12247145047230616, -0.0013158904595945917, -0.00031589239032958307, -0.06995884775224073]
+        clipping_range_m: [0.01, 20.0]
+      depth:
+        resolution_wh: [640, 400]
+        fx: 476.63665771484375
+        fy: 476.63665771484375
+        cx: 324.41778564453125
+        cy: 200.2915496826172
+        distortion_k1_k2_p1_p2_k3: [0.0, 0.0, 0.0, 0.0, 0.0]
+        baseline_to_rgb_xyz_m: [-0.029790910720825195, -0.0001579873263835907, -0.00019334667921066284]
+
+lighting:
+  dome_intensity: 900.0
+  dome_color_rgb: [0.95, 0.96, 0.98]
+  overhead_soft_rect:
+    intensity: 1200.0
+    width_m: 1.40
+    height_m: 1.00
+    position_xyz_m: [0.0, 0.0, 2.35]
+    color_rgb: [1.0, 0.99, 0.97]
+
+props:
+  # 所有测试道具的 Z 坐标由脚本按 workstation.table.top_z_m 自动贴合桌面，避免浮空或穿模
+  red_cube:
+    prim_name: RedCube
+    size_xyz_m: [0.05, 0.05, 0.05]     # 5 cm 标准红方块（对齐 OfficialV2_04 与 lab_table_v1.usd）
+    xy_m: [0.05, -0.20]                # 置于右臂前方作业区
+    mass_kg: 0.05
+    color_rgb: [0.85, 0.06, 0.04]
+    roughness: 0.70
+    static_friction: 0.90
+    dynamic_friction: 0.80
+    restitution: 0.0
+
+  test_ball:
+    prim_name: TestBall
+    radius_m: 0.020                    # 直径 4 cm 红球（对齐 point1_smooth）
+    xy_m: [0.05, 0.20]                 # 置于左臂前方作业区
+    mass_kg: 0.04
+    color_rgb: [0.90, 0.12, 0.05]
+    roughness: 0.65
+    static_friction: 1.00
+    dynamic_friction: 0.90
+    restitution: 0.0
+    angular_damping: 2.0               # 抑制理想光滑球面数值微滚
+
+  green_bucket:
+    prim_name: GreenBucket
+    # 参考 lab_table_v1.usd 尺寸（外径 0.16 m、高 0.12 m），改用 16 瓣复合盒体侧壁 + 圆柱底实现真实开口内腔碰撞
+    outer_radius_m: 0.080
+    height_m: 0.120
+    wall_thickness_m: 0.008
+    wall_segments: 16
+    xy_m: [0.25, 0.00]                 # 置于双臂共用前方中央区域
+    mass_kg: 1.00
+    color_rgb: [0.06, 0.58, 0.14]
+    roughness: 0.72
+    static_friction: 0.85
+    dynamic_friction: 0.75
+    restitution: 0.0

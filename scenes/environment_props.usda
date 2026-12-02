@@ -1,0 +1,443 @@
+#usda 1.0
+(
+    customLayerData = {
+        string coordinate_frame = "REP-103"
+        string purpose = "Uniform soft lab lighting, matte tabletop material, and physics test props (RedCube, TestBall, GreenBucket)."
+        string schema = "piper-digital-twin-rig-v2"
+    }
+    defaultPrim = "EnvironmentProps"
+    endTimeCode = 3600
+    metersPerUnit = 1
+    startTimeCode = 0
+    timeCodesPerSecond = 60
+    upAxis = "Z"
+)
+
+def Xform "EnvironmentProps"
+{
+    def Xform "Lighting"
+    {
+        def DomeLight "DomeLight"
+        {
+            color3f inputs:color = (0.95, 0.96, 0.98)
+            float inputs:intensity = 900
+        }
+
+        def RectLight "OverheadSoftLight"
+        {
+            color3f inputs:color = (1, 0.99, 0.97)
+            float inputs:height = 1
+            float inputs:intensity = 1200
+            float inputs:width = 1.4
+            double3 xformOp:translate = (0, 0, 2.35)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    def Scope "Materials"
+    {
+        def Material "TableMatteMaterial" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            token outputs:surface.connect = </EnvironmentProps/Materials/TableMatteMaterial/PreviewSurface.outputs:surface>
+            float physics:dynamicFriction = 0.75
+            float physics:restitution = 0
+            float physics:staticFriction = 0.85
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.22, 0.25, 0.29)
+                float inputs:metallic = 0.05
+                float inputs:roughness = 0.85
+                color3f inputs:specularColor = (0.05, 0.05, 0.05)
+                token outputs:surface
+            }
+        }
+
+        def Material "RedCubeMaterial" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            token outputs:surface.connect = </EnvironmentProps/Materials/RedCubeMaterial/PreviewSurface.outputs:surface>
+            float physics:dynamicFriction = 0.8
+            float physics:restitution = 0
+            float physics:staticFriction = 0.9
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.85, 0.06, 0.04)
+                float inputs:metallic = 0
+                float inputs:roughness = 0.7
+                color3f inputs:specularColor = (0.05, 0.05, 0.05)
+                token outputs:surface
+            }
+        }
+
+        def Material "TestBallMaterial" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            token outputs:surface.connect = </EnvironmentProps/Materials/TestBallMaterial/PreviewSurface.outputs:surface>
+            float physics:dynamicFriction = 0.9
+            float physics:restitution = 0
+            float physics:staticFriction = 1
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.9, 0.12, 0.05)
+                float inputs:metallic = 0
+                float inputs:roughness = 0.65
+                color3f inputs:specularColor = (0.05, 0.05, 0.05)
+                token outputs:surface
+            }
+        }
+
+        def Material "GreenBucketMaterial" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            token outputs:surface.connect = </EnvironmentProps/Materials/GreenBucketMaterial/PreviewSurface.outputs:surface>
+            float physics:dynamicFriction = 0.75
+            float physics:restitution = 0
+            float physics:staticFriction = 0.85
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.06, 0.58, 0.14)
+                float inputs:metallic = 0
+                float inputs:roughness = 0.72
+                color3f inputs:specularColor = (0.05, 0.05, 0.05)
+                token outputs:surface
+            }
+        }
+    }
+
+    def Xform "Props"
+    {
+        def Mesh "RedCube" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "PhysicsMeshCollisionAPI", "MaterialBindingAPI", "PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            float3[] extent = [(-0.025, -0.025, -0.025), (0.025, 0.025, 0.025)]
+            int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+            int[] faceVertexIndices = [0, 3, 2, 1, 4, 5, 6, 7, 0, 1, 5, 4, 2, 3, 7, 6, 0, 4, 7, 3, 1, 2, 6, 5]
+            rel material:binding = </EnvironmentProps/Materials/RedCubeMaterial>
+            rel material:binding:physics = </EnvironmentProps/Materials/RedCubeMaterial>
+            uniform token physics:approximation = "convexHull"
+            bool physics:collisionEnabled = 1
+            float physics:mass = 0.05
+            bool physics:rigidBodyEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            point3f[] points = [(-0.025, -0.025, -0.025), (0.025, -0.025, -0.025), (0.025, 0.025, -0.025), (-0.025, 0.025, -0.025), (-0.025, -0.025, 0.025), (0.025, -0.025, 0.025), (0.025, 0.025, 0.025), (-0.025, 0.025, 0.025)]
+            uniform token subdivisionScheme = "none"
+            double3 xformOp:translate = (0.05, -0.2, 0.8055)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def Sphere "TestBall" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI", "PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysxRigidBodyAPI"]
+        )
+        {
+            rel material:binding = </EnvironmentProps/Materials/TestBallMaterial>
+            rel material:binding:physics = </EnvironmentProps/Materials/TestBallMaterial>
+            bool physics:collisionEnabled = 1
+            float physics:mass = 0.04
+            bool physics:rigidBodyEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            float physxRigidBody:angularDamping = 2
+            double radius = 0.02
+            double3 xformOp:translate = (0.05, 0.2, 0.8005)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def Xform "GreenBucket" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            float physics:mass = 1
+            bool physics:rigidBodyEnabled = 1
+            double3 xformOp:translate = (0.25, 0, 0.7805)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+
+            def Cylinder "Bottom" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                uniform token axis = "Z"
+                double height = 0.008
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double radius = 0.08
+                double3 xformOp:translate = (0, 0, 0.004)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+
+            def Cube "Wall_00" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 0
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (0.076, 0, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+
+            def Cube "Wall_01" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 22.5
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (0.0702148444708578, 0.02908394085974682, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+
+            def Cube "Wall_02" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 45
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (0.053740115370177616, 0.053740115370177616, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+
+            def Cube "Wall_03" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 67.5
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (0.02908394085974683, 0.0702148444708578, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+
+            def Cube "Wall_04" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 90
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (4.653657836759942e-18, 0.076, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+
+            def Cube "Wall_05" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 112.5
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (-0.029083940859746818, 0.0702148444708578, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+
+            def Cube "Wall_06" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 135
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (-0.05374011537017761, 0.053740115370177616, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+
+            def Cube "Wall_07" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 157.5
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (-0.0702148444708578, 0.029083940859746832, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+
+            def Cube "Wall_08" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 180
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (-0.076, 9.307315673519884e-18, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+
+            def Cube "Wall_09" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 202.5
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (-0.0702148444708578, -0.029083940859746815, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+
+            def Cube "Wall_10" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 225
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (-0.05374011537017762, -0.05374011537017761, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+
+            def Cube "Wall_11" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 247.5
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (-0.029083940859746867, -0.07021484447085777, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+
+            def Cube "Wall_12" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 270
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (-1.3960973510279826e-17, -0.076, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+
+            def Cube "Wall_13" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 292.5
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (0.02908394085974684, -0.07021484447085778, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+
+            def Cube "Wall_14" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 315
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (0.053740115370177595, -0.05374011537017762, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+
+            def Cube "Wall_15" (
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </EnvironmentProps/Materials/GreenBucketMaterial>
+                rel material:binding:physics = </EnvironmentProps/Materials/GreenBucketMaterial>
+                bool physics:collisionEnabled = 1
+                float physxCollision:contactOffset = 0.001
+                float physxCollision:restOffset = 0
+                double size = 1
+                float xformOp:rotateZ = 337.5
+                float3 xformOp:scale = (0.008, 0.03182598, 0.112)
+                double3 xformOp:translate = (0.07021484447085777, -0.02908394085974687, 0.064)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+            }
+        }
+    }
+}
+

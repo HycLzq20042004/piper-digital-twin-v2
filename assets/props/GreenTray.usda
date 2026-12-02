@@ -1,0 +1,88 @@
+#usda 1.0
+(
+    customLayerData = {
+        bool measured_workcell = 0
+        bool physics_runtime_verified = 0
+        string purpose = "Illustrative scene assets; not a validated AgileX digital twin"
+    }
+    defaultPrim = "GreenTray"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "GreenTray" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+)
+{
+    float physics:mass = 0.25
+
+    def Cube "Bottom" (
+        prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+    )
+    {
+        rel material:binding:physics = </GreenTray/PhysicsMaterial>
+        color3f[] primvars:displayColor = [(0.08, 0.55, 0.15)]
+        double size = 1
+        float3 xformOp:scale = (0.24, 0.18, 0.008)
+        double3 xformOp:translate = (0, 0, 0.004)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "Wall0" (
+        prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+    )
+    {
+        rel material:binding:physics = </GreenTray/PhysicsMaterial>
+        color3f[] primvars:displayColor = [(0.08, 0.55, 0.15)]
+        double size = 1
+        float3 xformOp:scale = (0.008, 0.18, 0.08)
+        double3 xformOp:translate = (0.11599999999999999, 0, 0.04)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "Wall1" (
+        prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+    )
+    {
+        rel material:binding:physics = </GreenTray/PhysicsMaterial>
+        color3f[] primvars:displayColor = [(0.08, 0.55, 0.15)]
+        double size = 1
+        float3 xformOp:scale = (0.008, 0.18, 0.08)
+        double3 xformOp:translate = (-0.11599999999999999, 0, 0.04)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "Wall2" (
+        prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+    )
+    {
+        rel material:binding:physics = </GreenTray/PhysicsMaterial>
+        color3f[] primvars:displayColor = [(0.08, 0.55, 0.15)]
+        double size = 1
+        float3 xformOp:scale = (0.224, 0.008, 0.08)
+        double3 xformOp:translate = (0, 0.086, 0.04)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "Wall3" (
+        prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+    )
+    {
+        rel material:binding:physics = </GreenTray/PhysicsMaterial>
+        color3f[] primvars:displayColor = [(0.08, 0.55, 0.15)]
+        double size = 1
+        float3 xformOp:scale = (0.224, 0.008, 0.08)
+        double3 xformOp:translate = (0, -0.086, 0.04)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Material "PhysicsMaterial" (
+        prepend apiSchemas = ["PhysicsMaterialAPI"]
+    )
+    {
+        float physics:dynamicFriction = 0.4
+        float physics:restitution = 0
+        float physics:staticFriction = 0.5
+    }
+}
+

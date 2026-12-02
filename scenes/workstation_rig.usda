@@ -1,0 +1,371 @@
+#usda 1.0
+(
+    customLayerData = {
+        bool as_built_calibrated = 0
+        string coordinate_frame = "REP-103"
+        string purpose = "Modular REP-103 workstation: ground, table (with 4 legs + 4 beams colliders), OfficialV2Stand, and 4040 aluminum camera gantry."
+        string schema = "piper-digital-twin-rig-v2"
+    }
+    defaultPrim = "WorkstationRig"
+    endTimeCode = 3600
+    metersPerUnit = 1
+    startTimeCode = 0
+    timeCodesPerSecond = 60
+    upAxis = "Z"
+)
+
+def Xform "WorkstationRig"
+{
+    def Scope "Materials"
+    {
+        def Material "GroundMaterial" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            token outputs:surface.connect = </WorkstationRig/Materials/GroundMaterial/PreviewSurface.outputs:surface>
+            float physics:dynamicFriction = 0.7
+            float physics:restitution = 0
+            float physics:staticFriction = 0.8
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.14, 0.15, 0.17)
+                float inputs:metallic = 0
+                float inputs:roughness = 0.92
+                color3f inputs:specularColor = (0.05, 0.05, 0.05)
+                token outputs:surface
+            }
+        }
+
+        def Material "TableTopMaterial" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            token outputs:surface.connect = </WorkstationRig/Materials/TableTopMaterial/PreviewSurface.outputs:surface>
+            float physics:dynamicFriction = 0.75
+            float physics:restitution = 0
+            float physics:staticFriction = 0.85
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.22, 0.25, 0.29)
+                float inputs:metallic = 0.05
+                float inputs:roughness = 0.85
+                color3f inputs:specularColor = (0.05, 0.05, 0.05)
+                token outputs:surface
+            }
+        }
+
+        def Material "TableFrameMaterial" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            token outputs:surface.connect = </WorkstationRig/Materials/TableFrameMaterial/PreviewSurface.outputs:surface>
+            float physics:dynamicFriction = 0.7
+            float physics:restitution = 0
+            float physics:staticFriction = 0.8
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.16, 0.17, 0.19)
+                float inputs:metallic = 0.45
+                float inputs:roughness = 0.55
+                color3f inputs:specularColor = (0.05, 0.05, 0.05)
+                token outputs:surface
+            }
+        }
+
+        def Material "AluminumProfileMaterial" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            token outputs:surface.connect = </WorkstationRig/Materials/AluminumProfileMaterial/PreviewSurface.outputs:surface>
+            float physics:dynamicFriction = 0.7
+            float physics:restitution = 0
+            float physics:staticFriction = 0.8
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.68, 0.7, 0.73)
+                float inputs:metallic = 0.75
+                float inputs:roughness = 0.42
+                color3f inputs:specularColor = (0.05, 0.05, 0.05)
+                token outputs:surface
+            }
+        }
+    }
+
+    def Xform "GroundPlane"
+    {
+        def Mesh "VisualMesh" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            float3[] extent = [(-10, -10, 0), (10, 10, 0)]
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 2, 3]
+            rel material:binding = </WorkstationRig/Materials/GroundMaterial>
+            normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)]
+            point3f[] points = [(-10, -10, 0), (10, -10, 0), (10, 10, 0), (-10, 10, 0)]
+        }
+
+        def Plane "CollisionPlane" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            rel material:binding = </WorkstationRig/Materials/GroundMaterial>
+            rel material:binding:physics = </WorkstationRig/Materials/GroundMaterial>
+            bool physics:collisionEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            uniform token purpose = "guide"
+        }
+    }
+
+    def Xform "Table"
+    {
+        def Cube "Top" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </WorkstationRig/Materials/TableTopMaterial>
+            rel material:binding:physics = </WorkstationRig/Materials/TableTopMaterial>
+            bool physics:collisionEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            double size = 1
+            float3 xformOp:scale = (1.2, 1, 0.04)
+            double3 xformOp:translate = (0, 0, 0.76)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Leg_FL" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </WorkstationRig/Materials/TableFrameMaterial>
+            rel material:binding:physics = </WorkstationRig/Materials/TableFrameMaterial>
+            bool physics:collisionEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            double size = 1
+            float3 xformOp:scale = (0.05, 0.05, 0.74)
+            double3 xformOp:translate = (0.54, 0.44, 0.37)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Leg_FR" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </WorkstationRig/Materials/TableFrameMaterial>
+            rel material:binding:physics = </WorkstationRig/Materials/TableFrameMaterial>
+            bool physics:collisionEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            double size = 1
+            float3 xformOp:scale = (0.05, 0.05, 0.74)
+            double3 xformOp:translate = (0.54, -0.44, 0.37)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Leg_RL" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </WorkstationRig/Materials/TableFrameMaterial>
+            rel material:binding:physics = </WorkstationRig/Materials/TableFrameMaterial>
+            bool physics:collisionEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            double size = 1
+            float3 xformOp:scale = (0.05, 0.05, 0.74)
+            double3 xformOp:translate = (-0.54, 0.44, 0.37)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Leg_RR" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </WorkstationRig/Materials/TableFrameMaterial>
+            rel material:binding:physics = </WorkstationRig/Materials/TableFrameMaterial>
+            bool physics:collisionEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            double size = 1
+            float3 xformOp:scale = (0.05, 0.05, 0.74)
+            double3 xformOp:translate = (-0.54, -0.44, 0.37)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Beam_Front" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </WorkstationRig/Materials/TableFrameMaterial>
+            rel material:binding:physics = </WorkstationRig/Materials/TableFrameMaterial>
+            bool physics:collisionEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            double size = 1
+            float3 xformOp:scale = (0.04, 0.83, 0.04)
+            double3 xformOp:translate = (0.54, 0, 0.72)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Beam_Rear" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </WorkstationRig/Materials/TableFrameMaterial>
+            rel material:binding:physics = </WorkstationRig/Materials/TableFrameMaterial>
+            bool physics:collisionEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            double size = 1
+            float3 xformOp:scale = (0.04, 0.83, 0.04)
+            double3 xformOp:translate = (-0.54, 0, 0.72)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Beam_Left" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </WorkstationRig/Materials/TableFrameMaterial>
+            rel material:binding:physics = </WorkstationRig/Materials/TableFrameMaterial>
+            bool physics:collisionEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            double size = 1
+            float3 xformOp:scale = (1.03, 0.04, 0.04)
+            double3 xformOp:translate = (0, 0.44, 0.72)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Beam_Right" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </WorkstationRig/Materials/TableFrameMaterial>
+            rel material:binding:physics = </WorkstationRig/Materials/TableFrameMaterial>
+            bool physics:collisionEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            double size = 1
+            float3 xformOp:scale = (1.03, 0.04, 0.04)
+            double3 xformOp:translate = (0, -0.44, 0.72)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    def Xform "OfficialV2Stand" (
+        customData = {
+            double base_link_overhang_per_side_m = 0
+            double configured_arm_spacing_m = 0.6
+            double official_cad_spacing_m = 0.6
+        }
+        prepend references = @../assets/official_v2/stand.usda@
+    )
+    {
+        double3 xformOp:translate = (-0.4575, 0, 0.788)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Xform "MountRightCAD"
+        {
+            double3 xformOp:translate = (0.0075, -0.3, -0.01)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def Xform "MountLeftCAD"
+        {
+            double3 xformOp:translate = (0.0075, 0.3, -0.01)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    def Xform "Gantry"
+    {
+        def Cube "Upright_Left" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </WorkstationRig/Materials/AluminumProfileMaterial>
+            rel material:binding:physics = </WorkstationRig/Materials/AluminumProfileMaterial>
+            bool physics:collisionEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            double size = 1
+            float3 xformOp:scale = (0.04, 0.04, 1.164)
+            double3 xformOp:translate = (-0.56, 0.46, 1.362)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Upright_Right" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </WorkstationRig/Materials/AluminumProfileMaterial>
+            rel material:binding:physics = </WorkstationRig/Materials/AluminumProfileMaterial>
+            bool physics:collisionEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            double size = 1
+            float3 xformOp:scale = (0.04, 0.04, 1.164)
+            double3 xformOp:translate = (-0.56, -0.46, 1.362)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Crossbar_Rear" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </WorkstationRig/Materials/AluminumProfileMaterial>
+            rel material:binding:physics = </WorkstationRig/Materials/AluminumProfileMaterial>
+            bool physics:collisionEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            double size = 1
+            float3 xformOp:scale = (0.04, 0.96, 0.04)
+            double3 xformOp:translate = (-0.56, 0, 1.964)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "OverheadBoom" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </WorkstationRig/Materials/AluminumProfileMaterial>
+            rel material:binding:physics = </WorkstationRig/Materials/AluminumProfileMaterial>
+            bool physics:collisionEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            double size = 1
+            float3 xformOp:scale = (1.08, 0.04, 0.04)
+            double3 xformOp:translate = (0, 0, 1.964)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "HeadCameraPlate" (
+            prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </WorkstationRig/Materials/AluminumProfileMaterial>
+            rel material:binding:physics = </WorkstationRig/Materials/AluminumProfileMaterial>
+            bool physics:collisionEnabled = 1
+            float physxCollision:contactOffset = 0.001
+            float physxCollision:restOffset = 0
+            double size = 1
+            float3 xformOp:scale = (0.08, 0.08, 0.006)
+            double3 xformOp:translate = (0.5, 0, 1.941)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+}
+
