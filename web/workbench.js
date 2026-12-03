@@ -6,6 +6,8 @@ let episodeId,
   activeCamera,
   driving = false,
   busyJog = false,
+  driveArm,
+  velocityRequest = Promise.resolve(),
   gameGrip = false;
 const pressed = new Set();
 async function refreshEpisodes() {
@@ -249,34 +251,58 @@ function enabledDrive() {
 function gripToggle() {
   if (detail.arms) commandGrip(detail.arms[side()].actual[6] > 0.035 ? 0 : 70);
 }
-document.addEventListener("keydown", (e) => {
+const stepBindings = {
+  w: [0, 1], s: [0, -1], a: [1, 1], d: [1, -1],
+  q: [2, 1], e: [2, -1], j: [5, 1], l: [5, -1],
+};
+function stopDriving() {
+  pressed.clear();
+  if (driving) {
+    const arm = driveArm;
+    driving = false;
+    velocityRequest = velocityRequest.then(() =>
+      control("velocity_jog", { arm, xyz_m_s: [0, 0, 0], yaw_rad_s: 0 }),
+    );
+  }
+  return velocityRequest;
+}
+let lastStepAt = -Infinity;
+document.addEventListener("keydown", async (e) => {
   if (
     !enabledDrive() ||
-    e.target.matches("input,select,textarea") ||
+    (e.target.matches("input,select,textarea") || e.target.isContentEditable) ||
     e.ctrlKey ||
     e.metaKey ||
     e.altKey
   )
     return;
   const k = e.key.toLowerCase();
-  if (!["w", "s", "a", "d", "q", "e", "j", "l", " "].includes(k)) return;
+  if (!Object.hasOwn(stepBindings, k) && k !== " ") return;
   e.preventDefault();
   if (k === " ") {
     if (!e.repeat) gripToggle();
+  } else if ($("keyMode").value === "step") {
+    const now = performance.now();
+    if (e.repeat && now - lastStepAt < 140) return;
+    lastStepAt = now;
+    await stopDriving();
+    if (enabledDrive() && $("keyMode").value === "step") jog(...stepBindings[k]);
   } else pressed.add(k);
 });
 document.addEventListener("keyup", (e) => pressed.delete(e.key.toLowerCase()));
-window.addEventListener("blur", () => pressed.clear());
-$("keys").onchange = () => {
-  $("keys").blur();
-  pressed.clear();
-};
+window.addEventListener("blur", stopDriving);
+for (const input of [$("keys"), $("keyMode")])
+  input.onchange = () => {
+    stopDriving();
+    input.blur();
+  };
 setInterval(async () => {
   const pad = Array.from(navigator.getGamepads?.() || []).find(Boolean);
   $("pad").textContent = pad ? pad.id : "手柄未连接";
   const axis = (i) => (Math.abs(pad?.axes[i] || 0) > 0.14 ? pad.axes[i] : 0);
   const delta = (a, b) => Number(pressed.has(a)) - Number(pressed.has(b));
-  const vals = enabledDrive()
+  const continuous = enabledDrive() && $("keyMode").value === "continuous";
+  const vals = continuous
     ? [
         delta("w", "s") - axis(1),
         delta("a", "d") - axis(0),
@@ -284,7 +310,7 @@ setInterval(async () => {
         delta("j", "l") - axis(2),
       ]
     : [0, 0, 0, 0];
-  const button = enabledDrive() && !!pad?.buttons[0]?.pressed;
+  const button = continuous && !!pad?.buttons[0]?.pressed;
   if (button && !gameGrip) gripToggle();
   gameGrip = button;
   const moving = vals.some(Boolean);
@@ -292,13 +318,16 @@ setInterval(async () => {
     driving = moving;
     busyJog = true;
     try {
-      await control("velocity_jog", {
-        arm: side(),
+      if (moving) driveArm = side();
+      const body = {
+        arm: driveArm,
         xyz_m_s: vals
           .slice(0, 3)
           .map((v) => 0.11 * Math.max(-1, Math.min(1, v))),
         yaw_rad_s: 0.45 * Math.max(-1, Math.min(1, vals[3])),
-      });
+      };
+      velocityRequest = velocityRequest.then(() => control("velocity_jog", body));
+      await velocityRequest;
     } finally {
       busyJog = false;
     }

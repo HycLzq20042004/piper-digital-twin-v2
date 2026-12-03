@@ -141,7 +141,7 @@ const poseFields = axes.map((axis, i) => {
   return input;
 });
 function fillPose() {
-  if (document.querySelector("details").open && detail.arms) {
+  if ($("targetPose").open && detail.arms) {
     const a = detail.arms[side()],
       values =
         $("frame").value === "world"
@@ -150,7 +150,7 @@ function fillPose() {
     poseFields.forEach((f, i) => (f.value = num(values[i], 3)));
   }
 }
-document.querySelector("details").ontoggle = fillPose;
+$("targetPose").ontoggle = fillPose;
 $("frame").onchange = fillPose;
 $("move").onclick = () => {
   if (
@@ -192,6 +192,7 @@ $("armSelect").onchange = () => {
   holdUntil = 0;
   draft = null;
   update(snapshot);
+  fillPose();
 };
 $("opening").oninput = () => commandGrip($("opening").valueAsNumber, true);
 $("openGrip").onclick = () => commandGrip(70);

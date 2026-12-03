@@ -130,9 +130,15 @@
             ><button data-macro="auto_pick_cube_to_bucket">方块入桶</button
             ><button id="cancelMotion">中断动作</button>
           </div>
-          <label><input id="keys" type="checkbox" /> 连续驾驶</label
-          ><small id="pad">手柄未连接</small
-          ><small>W/S、A/D 平移 · Q/E 升降 · J/L 转向 · 空格夹爪</small>
+          <div class="line">
+            <label><input id="keys" type="checkbox" /> 启用键盘</label>
+            <select id="keyMode" aria-label="键盘操作模式">
+              <option value="step" selected>精细点动（按步长）</option>
+              <option value="continuous">连续驾驶（长按 / 手柄）</option>
+            </select>
+          </div>
+          <small>W/S · X　A/D · Y　Q/E · Z　J/L · Yaw　空格 · 夹爪</small>
+          <small id="pad">手柄未连接</small>
           <fieldset>
             <legend>夹爪</legend>
             <div class="line">
@@ -148,7 +154,7 @@
               ><button id="closeGrip" data-control>夹紧</button>
             </div>
           </fieldset>
-          <details>
+          <details open>
             <summary>精细末端 / 关节微调</summary>
             <fieldset>
               <legend>末端示教器</legend>
@@ -165,7 +171,7 @@
               <div class="jog" id="jog"></div>
               <div class="tcp" id="tcp">TCP　—</div>
 
-              <details>
+              <details id="targetPose">
                 <summary>输入目标 TCP 位姿</summary>
                 <div id="poseInputs"></div>
                 <button id="move" data-control>移动至目标</button>
