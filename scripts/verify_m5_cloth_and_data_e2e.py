@@ -175,6 +175,9 @@ async def cloth_run(report):
                     await browser.until(
                         "!!(document.querySelector('#lamp.on') && document.querySelector('[data-tab=dataset]'))"
                     )
+                    assert await browser.js(
+                        "!document.querySelector('.toast') && !!document.querySelector('#head') && !!document.querySelector('#left_wrist') && !!document.querySelector('#right_wrist')"
+                    ), "Unexpected initial toast or missing camera img ids"
                     await browser.js("document.querySelector('[data-tab=dataset]').click()")
                     await browser.until(
                         "document.querySelector('#cards article img')?.naturalWidth === 480 && !document.querySelector('#dataset').hidden"
@@ -275,6 +278,27 @@ async def cloth_run(report):
             }
             await post("control/gripper", {"arm": arm, "opening_m": 0.07})
             await wait(lambda s: not s["pinched"] and s["arms"][arm]["actual"][6] > 0.055)
+            rejected_quarter = await client.post("/api/control/macro", json={"name": "auto_fold_quarter"})
+            assert rejected_quarter.status_code in (400, 409), rejected_quarter.text
+            # Auto-reset after manual cloth grip and complete a full T-shirt fold.
+            await post("control/macro", {"name": "auto_fold_half"})
+            s = await wait(lambda s: s.get("task_success") and not s.get("macro"), 160)
+            assert (
+                s["result"] == "half"
+                and s["retracted"]
+                and all(s["shirt_checks"].values())
+                and s["hem_skew_mm"] <= 14
+                and s["cloth"]["cuff_offset_mm"] <= 90
+            ), s
+            report["tshirt_fold"] = {
+                "area_ratio": s["area_ratio"],
+                "hem_skew_mm": s["hem_skew_mm"],
+                "peak_height_mm": s["peak_height_mm"],
+                "height_p95_mm": s["height_p95_mm"],
+                "cuff_offset_mm": s["cloth"]["cuff_offset_mm"],
+                "shirt_checks": s["shirt_checks"],
+                "corner_heights_mm": s["cloth"]["corner_heights_mm"],
+            }
         finally:
             try:
                 await post("sim/stop")

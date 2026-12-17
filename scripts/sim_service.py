@@ -1,4 +1,4 @@
-"""Isaac Sim 6.2 runtime for the local dual-PiPER console."""
+"""Isaac Sim 6.2 runtime for the local four-arm PiPER workstation."""
 
 import argparse
 import os
@@ -24,9 +24,20 @@ class Controller:
         paths = [arms[s]["prim_path"] for s in self.sides]
         self.config, self.stage = config, stage
         self.cloth = None
+        self.perception = None
+        self.preparation = None
+        self.settle_until = 0
+        # Rear teaching handles have their own fixed bases, drives and telemetry.
+        # Only the front grippers participate in the offline task and data stream.
+        self.masters = Articulation(
+            [config["master_arms"][s]["prim_path"] + "/Geometry/base_link" for s in self.sides]
+        )
+        self.master_ids = [self.masters.dof_names.index(f"joint{i}") for i in range(1, 9)]
+        drive = arms["drives_si"]
+        self.masters.set_dof_gains(drive["stiffness"], drive["damping"], dof_indices=self.master_ids)
+        self.masters.set_dof_position_targets(np.zeros((2, 8), dtype=np.float32), dof_indices=self.master_ids)
         self.arm = Articulation(paths)
         self.ids = [self.arm.dof_names.index(f"joint{i}") for i in range(1, 9)]
-        drive = arms["drives_si"]
         self.arm.set_dof_gains(drive["stiffness"], drive["damping"], dof_indices=self.ids)
         self.arm.set_dof_gains([900, 900], [12, 12], dof_indices=self.ids[6:])
         self.arm.set_dof_max_efforts([15, 15], dof_indices=self.ids[6:])
@@ -61,6 +72,9 @@ class Controller:
         self.mode = "idle"
         self.goal = self.target.copy()
         self.rate = np.array([1.2] * 6 + [0.02, 0.02])
+        self.transit_rate = np.array([2.0] * 6 + [0.02, 0.02])
+        self.clear_rate = np.array([2.5] * 6 + [0.02, 0.02])
+        self.fling_rate = np.array([3.2] * 6 + [0.02, 0.02])
         self.ready_xyz = [[0.61, 0.30, top + 0.20], [0.61, -0.30, top + 0.20]]
         mast = config["robot_chassis"]
         self.stand = Articulation(mast["prim_path"] + "/Geometry/footprint/body_Link")
@@ -74,6 +88,10 @@ class Controller:
 
         self.motion, self.dataset, self.judge = Motion(self), DatasetRecorder(), Judge()
         self.dataset.enabled = os.getenv("PIPER_AUTO_COLLECT", "1") == "1"
+        self.fold_history = deque(maxlen=20)
+        self.last_shirt_finish = 0
+        self.shirt_started = None
+        self.cycle_cost = {}
         self.last_packet = 0.0
         self.allow_idle_replay = not os.getenv("PIPER_CONTROL_TOKEN")
 
@@ -152,6 +170,9 @@ class Controller:
         light = self.stage.GetPrimAtPath(room + "Window")
         light.GetAttribute("inputs:colorTemperature").Set(float(cfg["temperature_k"]))
         light.GetAttribute("inputs:intensity").Set(float(cfg["intensity"]))
+        for light_name, key in (("DomeLight", "dome"), ("OverheadSoftLight", "overhead")):
+            source = self.stage.GetPrimAtPath("/World/Environment/Lighting/" + light_name)
+            source.GetAttribute("inputs:intensity").Set(float(cfg[key]))
         mat = UsdShade.Material.Get(self.stage, room + cfg["mat"])
         UsdShade.MaterialBindingAPI(self.stage.GetPrimAtPath(room + "Mat")).Bind(mat)
         self.config["visual_preset"] = preset
@@ -159,8 +180,49 @@ class Controller:
     def measured(self):
         return self.arm.get_dof_positions(dof_indices=self.ids).numpy().copy()
 
+    def _recheck_fold(self, metrics=None, cloth=None):
+        """Recheck an uninterrupted physical gather after 180 free steps.
+
+        A new motion cancels the observation. A later reset must never turn
+        a previous miss into a pass. Keep the original timing and verdict.
+        """
+        if not self.fold_history or self.fold_history[-1].get("post_check") != "pending":
+            return
+        row = self.fold_history[-1]
+        if metrics is None:
+            self.fold_history[-1] = {**row, "post_check": "interrupted"}
+            if self.dataset.source == "macro" and not self.dataset.done:
+                self.dataset.reset()
+        elif self.steps >= row["finish_step"] + 180:
+            passed = bool(metrics["task_success"] and metrics["retracted"] and not self.motion.held)
+            self.fold_history[-1] = {
+                **row, "passed": passed, "post_check": "confirmed" if passed else "drift",
+                "post_step": self.steps,
+                "checks": metrics.get("shirt_checks"),
+                "finish_p95_mm": row["p95_mm"], "finish_peak_mm": row["peak_mm"],
+                "finish_cuff_mm": row["cuff_mm"], "finish_skew_mm": row["skew_mm"],
+                "peak_mm": metrics.get("peak_height_mm"), "p95_mm": cloth["height_p95_mm"],
+                "cuff_mm": cloth["cuff_offset_mm"], "skew_mm": cloth["hem_skew_mm"],
+            }
+
+    def _capture_metrics(self, metrics):
+        """Never send a provisional or rebounded success to the HDF5 writer."""
+        if not self.judge.shirt_requested or self.motion.name or self.dataset.source != "macro":
+            return metrics
+        last = self.fold_history[-1] if self.fold_history else {}
+        if last.get("post_check") == "pending":
+            return {**metrics, "task_success": False}
+        if not metrics["task_success"] or last.get("post_check") in ("interrupted", "drift"):
+            self.dataset.reset()
+            return None
+        return metrics
+
     def command(self, path, data):
         np = self.np
+        if path in ("/macro", "/scramble_cloth") and (self.motion.name or self.motion.jog):
+            raise ValueError("请先中断正在执行的动作")
+        if path in ("/macro", "/scramble_cloth", "/fold_stroke", "/pixel_target") and self.steps < self.settle_until:
+            raise ValueError("衣物正在落桌，请稍候")
         if path in ("/pixel_target", "/fold_stroke", "/macro", "/stop_macro", "/velocity_jog"):
             if self.views.replaying and path in ("/pixel_target", "/fold_stroke"):
                 from isaacsim.core.rendering_manager import RenderingManager
@@ -171,12 +233,36 @@ class Controller:
                     self.views.capture(self.bridge)
                     if "head" in self.views.calibration and "overview" in self.views.calibration:
                         break
+            issued = time.monotonic()
             result = self.motion.command(path, data)
+            self._recheck_fold()
+            if path == "/macro" and self.motion.shirt is not None:
+                from task_judge import Judge
+
+                self.dataset.reset()
+                self.judge = Judge()
+                self.shirt_started = (issued, self.steps, data["name"])
+                self.cycle_cost = {"solver_s": 0.0, "camera_s": 0.0, "renders": 0}
+                self.motion.repair = None
+                self.motion.inspection_passed = False
+                if data["name"] == "auto_unfold_flatten":
+                    self.judge.unfold_requested = True
+                else:
+                    self.judge.shirt_requested = True
+            elif path == "/macro":
+                self.judge.shirt_requested = False
+                self.judge.unfold_requested = False
+            elif path == "/fold_stroke" and self.cloth and self.config["cloth_asset"] == "tshirt_flat":
+                self.judge.shirt_requested = True
+                self.judge.unfold_requested = False
             if path == "/macro" and data["name"] == "auto_fold_quarter":
                 self.judge.quarter_requested = True
                 if self.dataset.done:
                     self.dataset.reset()
             if path == "/stop_macro":
+                self.dataset.reset()
+            elif path == "/macro" and data["name"] == "auto_unfold_flatten":
+                # Standalone unfold/flatten does not auto-write a folding episode.
                 self.dataset.reset()
             elif path != "/velocity_jog" or self.motion.jog:
                 self.dataset.begin(
@@ -190,6 +276,7 @@ class Controller:
             return {"enabled": self.dataset.enabled}
         if path in (
             "/reset_props",
+            "/scramble_cloth",
             "/smooth_home",
             "/prepare_replay",
             "/joints",
@@ -197,15 +284,21 @@ class Controller:
             "/move_tcp",
             "/gripper",
             "/pose_preset",
-        ) and (self.motion.name or self.motion.jog):
-            self.motion.stop(release=path in ("/reset_props", "/smooth_home", "/prepare_replay"))
-        if path in ("/reset_props", "/prepare_replay"):
+        ):
+            self._recheck_fold()
+            if self.motion.name or self.motion.jog:
+                self.motion.stop(release=path in ("/reset_props", "/scramble_cloth", "/smooth_home", "/prepare_replay"))
+        if path in ("/reset_props", "/scramble_cloth", "/prepare_replay"):
             self.motion.stop(release=True)
             self.dataset.reset()
             from task_judge import Judge
 
             self.judge = Judge()
             self.motion.error = None
+            self.motion.repair = None
+            self.motion.fold_control = {}
+            self.preparation = None
+            self.settle_until = 0
         if path == "/smooth_home" or (path == "/pose_preset" and data["preset"] == "home"):
             if self.motion.held:
                 self.motion.stop(release=True)
@@ -245,6 +338,39 @@ class Controller:
                 self.mode = "idle"
                 self.goal[:] = self.target
                 self.bridge.take()
+        elif path == "/scramble_cloth":
+            if not self.cloth or not self.cloth.is_shirt:
+                raise ValueError("仅短袖 T 恤场景支持随机揉乱")
+            # Clear both arms out to ready pose before spawning a lifted crumpled garment so
+            # grippers hovering over the mat never impale or snag the falling cloth.
+            tcp = self.ik.measured()[0]
+            if float(np.min(np.abs(tcp[:, 1]))) < 0.24 or float(np.min(tcp[:, 2])) < 0.93:
+                from scipy.spatial.transform import Rotation
+
+                ready_q = self.target.copy()
+                for a in (0, 1):
+                    ready_q[a, :6] = self.ik.solve(
+                        a, self.ready_xyz[a], Rotation.from_euler("y", 135, degrees=True), self.measured()[a, :6]
+                    )
+                    ready_q[a, 6:] = [0.035, -0.035]
+                ready_q = np.clip(ready_q, self.lo, self.hi).astype(np.float32)
+                self.enter_manual()
+                self.goal[:] = ready_q
+                self.target[:] = ready_q
+                self.arm.set_dof_positions(ready_q, dof_indices=self.ids)
+                self.arm.set_dof_velocities(np.zeros_like(ready_q), dof_indices=self.ids)
+                self.arm.set_dof_position_targets(ready_q, dof_indices=self.ids)
+            from garment_scrambler import apply_scramble
+
+            info = apply_scramble(
+                self.cloth,
+                level=data.get("level", "L1"),
+                seed=data.get("seed"),
+                table_z=self.config["work_table"]["top_z_m"],
+            )
+            self.settle_until = self.steps + info["settle_steps"]
+            self.preparation = dict(info)
+            return {"ok": True, **info}
         elif path == "/reset_props":
             if self.cloth:
                 self.cloth.reset()
@@ -318,6 +444,7 @@ class Controller:
                         self.mode == "idle" and incoming == "replay" and not self.allow_idle_replay
                     ):
                         continue
+                    self._recheck_fold()
                     self.mode = incoming
                     self.last_packet = time.monotonic()
                     half = packet["gripper_opening_m"] / 2
@@ -330,8 +457,56 @@ class Controller:
         self.motion.step(dt)
         delta = self.goal - self.target
         if np.any(delta):
-            self.target += np.clip(delta, -self.rate * dt, self.rate * dt)
+            rate = self.fling_rate if self.motion.phase == "fling" else self.rate
+            transit = self.motion.shirt is not None and (
+                self.motion.phase in ("ready", "approach", "settle", "repair_hover", "repair_check", "check_edges")
+                or (self.motion.phase in ("corners", "tuck") and
+                    self.motion.tcp_goal[:, 2].min() > self.config["work_table"]["top_z_m"] + 0.085)
+            )
+            if transit and not self.motion.held:
+                rate = self.transit_rate
+                # Only accelerate unloaded traverses between raised work
+                # poses. Preserve contact, gripper and gather velocities.
+                if (self.motion.shirt_stage in ("sleeves", "hem", "smooth", "repair")
+                        and self.motion.phase in ("approach", "repair_hover", "repair_check", "check_edges")
+                        and self.motion.tcp_goal[:, 2].min() >= self.config["work_table"]["top_z_m"] + 0.10):
+                    rate = self.clear_rate
+            increment = np.clip(delta, -rate * dt, rate * dt)
+            if transit:
+                # Land the joints together. Independently saturating each one
+                # can sweep the hand through the shirt before the descent.
+                duration = np.max(np.abs(delta[:, :6]) / rate[:6], axis=1, keepdims=True)
+                increment[:, :6] = delta[:, :6] * (dt / np.maximum(dt, duration))
+            self.target += increment
             self.arm.set_dof_position_targets(self.target, dof_indices=self.ids)
+
+    def advance(self, dt, physics_step, render=None, fabric=False):
+        """Run the same control, solver and inspection clocks in both runtimes."""
+        self.step(dt)
+        # Four streams at 15 simulated Hz in an unrecorded shirt macro.
+        # Retain 20 Hz for RGB-D collection and manual interaction.
+        period = 7 if self.views.replaying else 6
+        if self.motion.shirt is not None and not self.dataset.enabled and not self.recorder.file:
+            period = 8
+        render_due = render is not None and self.steps % period == 0
+        profile = self.shirt_started is not None
+        if profile:
+            before = time.monotonic()
+        physics_step(update_fabric=fabric and render_due)
+        if profile:
+            self.cycle_cost["solver_s"] += time.monotonic() - before
+        if self.recorder.file:
+            self.recorder.advance(dt, self.measured())
+        if render_due:
+            if profile:
+                before = time.monotonic()
+            render()
+            self.views.capture(self.bridge)
+            if profile:
+                self.cycle_cost["camera_s"] += time.monotonic() - before
+                self.cycle_cost["renders"] += 1
+        if self.steps % 6 == 0:
+            self.publish()
 
     def publish(self):
         q = self.measured()
@@ -344,11 +519,97 @@ class Controller:
             positions, orientations = self.props.get_world_poses()
             prop_xyz = positions.numpy()
             bucket_rotation = Rotation.from_quat(orientations.numpy()[2, [1, 2, 3, 0]])
-        cloth = self.cloth.metrics() if self.cloth else None
+        # Geometry and landmarks must describe the same PhysX sample. Read
+        # deformable vertices back from the GPU only once per publication.
+        nodes = self.cloth.points() if self.cloth else None
+        cloth = self.cloth.metrics(points=nodes) if self.cloth else None
+        obs = self.perception.observe(points=nodes, metrics=cloth) if self.perception and cloth else None
         velocity = self.props.get_velocities()[0].numpy() if self.props else None
         now = self.steps / 120.0
-        metrics = self.judge.evaluate(now, cloth, q, tcp, prop_xyz, velocity, self.config, bucket_rotation)
-        if self.dataset.source and not self.dataset.done:
+        metrics = self.judge.evaluate(now, cloth, q, tcp, prop_xyz, velocity, self.config, bucket_rotation, obs=obs)
+        if self.preparation and self.steps >= self.settle_until and "initial" not in self.preparation and self.preparation.get("level") != "ARM":
+            self.preparation["initial"] = {"area": obs["area_ratio"], "peak_mm": obs["peak_mm"]}
+        if self.motion.phase == "inspect":
+            self.motion.inspection_passed = bool(metrics["task_success"])
+        if (self.motion.shirt is not None and self.motion.phase != "inspect") or (
+            self.preparation and (not (self.judge.unfold_requested or self.judge.shirt_requested) or self.motion.error)
+        ):
+            # A retraction between two strokes must not commit a successful episode.
+            self.judge.since = now
+            metrics["task_success"] = False
+        elif self.motion.shirt is not None or self.motion.error:
+            # Accumulate the stability window during inspection, but only
+            # report and save a pass once both wrists have finished moving.
+            metrics["task_success"] = False
+        if self.motion.shirt_stage:
+            # Projected area shrinks both when gathering and when folding.
+            # Show the actual operation instead of counting a heap as 95% done.
+            stages = ["sleeves", "hem", "smooth", "repair", "inspect"]
+            if self.motion.name != "auto_fold_half":
+                stages = ["unfold", "verify_flat"] + stages
+            if self.motion.name == "auto_gather_and_fold":
+                stages.insert(0, "gather")
+            if self.motion.name == "auto_unfold_flatten":
+                stages = stages[:2]
+            metrics["task_progress"] = (stages.index(self.motion.shirt_stage) + 0.5) / len(stages)
+        elif self.preparation and (self.motion.error or not self.preparation.get("flat")):
+            metrics["task_progress"] = 0.0
+        elapsed = cycle_steps = macro = None
+        if self.shirt_started is not None:
+            started, first_step, macro = self.shirt_started
+            elapsed = round(time.monotonic() - started, 1)
+            cycle_steps = self.steps - first_step
+            if self.motion.shirt is None:
+                self.shirt_started = None
+        feedback = self.motion.fold_control
+        fold_snapshot = {**feedback, "samples": list(feedback.get("samples", ()))}
+        for key in ("cuffs", "corner_draw", "shoulder_draw"):
+            if key in feedback:
+                fold_snapshot[key] = dict(feedback[key])
+        repair = self.motion.repair
+        if repair is not None:
+            repair = {**repair, "passes": list(repair["passes"])}
+        self._recheck_fold(metrics, cloth)
+        if self.motion.shirt_finishes != self.last_shirt_finish:
+            self.last_shirt_finish = self.motion.shirt_finishes
+            corners = cloth.get("corner_heights_mm")
+            prep = self.preparation or {}
+            accepted = bool(metrics["task_success"] and not self.motion.error)
+            pending = accepted and macro == "auto_gather_and_fold"
+            self.fold_history.append({
+                "macro": macro,
+                "level": prep.get("level"),
+                "seed": prep.get("seed"),
+                "flat": prep.get("flat", {}).get("passed", False) if prep else None,
+                "error": self.motion.error,
+                "passed": accepted and not pending,
+                "finish_step": self.steps, "passed_at_finish": accepted,
+                "post_check": "pending" if pending else None,
+                "checks": metrics.get("shirt_checks"),
+                "arc_height_mm": feedback.get("arc_height_mm"),
+                "hinge_mm": feedback.get("hinge_mm"),
+                "air_draw_mm": feedback.get("air_draw_mm"),
+                "spread_mm": feedback.get("spread_mm"),
+                "elapsed_s": elapsed,
+                "physics_steps": cycle_steps,
+                "cost": {k: round(v, 3) for k, v in self.cycle_cost.items()},
+                "seat_spread_mm": repair["seat_spread_mm"] if repair else None,
+                "repair_count": len(repair["passes"]) if repair else 0,
+                "recoil_mm": self.motion.fold_control.get("recoil_mm"),
+                "lip_mm": self.motion.fold_control.get("lip_mm"),
+                "cuff_regrasp": self.motion.fold_control.get("cuffs", {}).get("regrasp", []),
+                "cuff_inward_mm": feedback.get("cuffs", {}).get("inward_mm"),
+                "corner_draw": feedback.get("corner_draw"),
+                "draw_mm": self.motion.fold_control.get("draw_mm"),
+                "repair_kinds": [row["kind"] for row in repair["passes"]] if repair else [],
+                "peak_mm": metrics.get("peak_height_mm"),
+                "p95_mm": cloth["height_p95_mm"],
+                "cuff_mm": cloth["cuff_offset_mm"],
+                "corner_mm": max(corners.values()) if corners else None,
+                "skew_mm": cloth["hem_skew_mm"],
+            })
+        capture = self._capture_metrics(metrics) if self.dataset.source and not self.dataset.done else None
+        if capture is not None:
             rows = {
                 "timestamps_s": now,
                 "observations/qpos": q.ravel(),
@@ -360,11 +621,12 @@ class Controller:
                         metrics.get("area_ratio", 0),
                         metrics.get("on_table", False),
                         metrics["task_progress"],
-                        metrics["task_success"],
+                        capture["task_success"],
                     ]
                 ),
             }
-            self.dataset.sample(rows, self.views.latest, metrics, self.config)
+            self.dataset.sample(rows, self.views.latest, capture, self.config)
+        master_q = self.masters.get_dof_positions(dof_indices=self.master_ids).numpy()
         arms = {}
         for i, side in enumerate(self.sides):
 
@@ -393,10 +655,27 @@ class Controller:
             .Get()
             else "CPU",
             "cloth": cloth,
+            "garment_obs": {
+                "source": obs["source"],
+                "yaw_deg": round(obs["yaw_deg"], 1),
+                "face_up": obs["face_up"],
+                "canonical": obs["canonical"],
+                "cuff_inward_sides": obs["cuff_inward_sides"],
+                "center_xy": [round(v, 3) for v in obs["center_xy"]],
+            }
+            if obs
+            else None,
+            "preparation": dict(self.preparation) if self.preparation else None,
+            "settling": self.steps < self.settle_until,
+            "fold_history": list(self.fold_history),
+            "fold_repair": repair,
+            "fold_control": fold_snapshot,
             **metrics,
             "head_cloth_uv": self.views.project_head(cloth["centroid"]) if cloth else None,
             "macro": self.motion.name,
             "phase": self.motion.phase,
+            "shirt_stage": self.motion.shirt_stage,
+            "shirt_elapsed_s": elapsed if self.motion.shirt is not None else None,
             "motion_error": self.motion.error,
             "pinched": sorted(self.motion.held),
             "last_pinch": self.motion.last_pinch,
@@ -411,6 +690,10 @@ class Controller:
             "physics_hz": sum(t >= cutoff for t in self.step_times),
             "udp_hz": self.bridge.rates(),
             "arms": arms,
+            "master_arms": {
+                side: {"actual": master_q[i].tolist(), "mode": "parked"}
+                for i, side in enumerate(self.sides)
+            },
             "home": self.home,
             "mode": self.views.mode,
             "preset": self.views.preset,
@@ -452,6 +735,14 @@ def main():
 
     run = ROOT / "runtime"
     run.mkdir(exist_ok=True)
+    # Interactive mode still uses Isaac Sim's complete desktop experience.
+    lean = args.headless and os.getenv("PIPER_DEFAULT_KIT") != "1"
+    folders = []
+    if lean:
+        folders = [
+            "--ext-folder", str(ROOT / "config"),
+            "--ext-folder", str(Path(os.environ["ISAAC_PATH"]) / "extscache"),
+        ]
     app = SimulationApp(
         {
             "headless": not args.gui,
@@ -466,8 +757,11 @@ def main():
                 "--portable-root",
                 str(run / "kit"),
                 "--/app/file/ignoreUnsavedOnExit=true",
+                "--/rtx/post/dlss/execMode=2",
+                *folders,
             ],
-        }
+        },
+        experience=str(ROOT / "config/piper_headless.kit") if lean else "",
     )
     bridge = control = None
     try:
@@ -518,6 +812,10 @@ def main():
         control.cloth = cloth
         if cloth:
             cloth.bind()
+            if cloth.is_shirt:
+                from garment_perception import SimTeacherPerception
+
+                control.perception = SimTeacherPerception(cloth, cfg["work_table"]["top_z_m"])
             control.stand_goal[:] = [0.12, 0.51]
         control.visual(cfg["visual_preset"])
         dt = SimulationManager.get_physics_dt()
@@ -528,16 +826,7 @@ def main():
         deadline = time.monotonic()
         while app.is_running() and not bridge.stopped.is_set():
             control.dispatch()
-            control.step(dt)
-            render_due = control.steps % (7 if views.replaying else 6) == 0
-            SimulationManager.step(update_fabric=fabric and render_due)
-            if control.recorder.file:
-                control.recorder.advance(dt, control.measured())
-            if render_due:
-                RenderingManager.render()
-                views.capture(bridge)
-            if control.steps % 6 == 0:
-                control.publish()
+            control.advance(dt, SimulationManager.step, RenderingManager.render, fabric)
             deadline += dt
             delay = deadline - time.monotonic()
             if delay > 0:

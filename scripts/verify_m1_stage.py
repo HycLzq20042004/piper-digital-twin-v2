@@ -8,7 +8,7 @@ Checks:
   1. Zero absolute drive-letter paths (C:/, D:/) in scenes/*.usda, zero unresolved USD references,
      zero composition errors, and zero external dependencies in assets/workstation/cobot_magic_tracer2_body.usd.
   2. /World/LeftArm & /World/RightArm match exact official Cobot Magic coordinates (+0.23875, +-0.300, +0.775)
-     within 1.0 mm, have PhysicsArticulationRootAPI + 8 drivable joints (J1-J8), and 3 camera mounts exist
+     and rear masters (-0.379, +-0.3075, +0.901) within 1.0 mm, have PhysicsArticulationRootAPI + 8 drivable joints (J1-J8), and 3 camera mounts exist
      (HeadCameraMount under mid_camera_link at lifted/pitched pose, Left/Right wrist mounts, calibrated=False).
   3. All 46 required colliders (GroundPlane, Tracer2 chassis/wheels/body/camera stand, front WorkTable Top/Legs/Beams,
      RedCube, TestBall, GreenBucket) have PhysicsCollisionAPI enabled, and chassis vs front WorkTable have positive X clearance.
@@ -172,13 +172,15 @@ def main() -> int:
         check1_pass = no_abs_ok and not abs_ref_paths and not unresolved_refs and not comp_errors and chassis_self_contained
 
         # ------------------------------------------------------------------
-        # CHECK 2: Dual arms ArticulationRoot, 8 drivable joints, exact official coords, camera mounts
+        # CHECK 2: Four arms ArticulationRoot, 8 drivable joints, exact official coords, camera mounts
         # ------------------------------------------------------------------
         arm_details: dict[str, dict] = {}
         xcache = UsdGeom.XformCache(Usd.TimeCode.Default())
         for side, arm_path, exp_xyz in (
             ("left", "/World/LeftArm", expected_left_xyz),
             ("right", "/World/RightArm", expected_right_xyz),
+            ("left_master", "/World/LeftMasterArm", np.array(ch_pos) + [-0.379, 0.3075, 0.901]),
+            ("right_master", "/World/RightMasterArm", np.array(ch_pos) + [-0.379, -0.3075, 0.901]),
         ):
             arm_prim = stage.GetPrimAtPath(arm_path)
             if not arm_prim.IsValid():
@@ -187,9 +189,11 @@ def main() -> int:
             for p in Usd.PrimRange(arm_prim):
                 if p.HasAPI(UsdPhysics.ArticulationRootAPI):
                     art_roots.append(str(p.GetPath()))
+            master = side.endswith("_master")
+            joint_scope = "Physics" if master else "joints"
             drivable_joints = []
             for j in range(1, 9):
-                jp = stage.GetPrimAtPath(f"{arm_path}/joints/joint{j}")
+                jp = stage.GetPrimAtPath(f"{arm_path}/{joint_scope}/joint{j}")
                 drive_type = "angular" if j <= 6 else "linear"
                 if jp.IsValid() and jp.HasAPI(UsdPhysics.DriveAPI, drive_type):
                     drv = UsdPhysics.DriveAPI.Get(jp, drive_type)
@@ -197,7 +201,7 @@ def main() -> int:
                     fmax = drv.GetMaxForceAttr().Get() or 0.0
                     if stiff > 0.0 and fmax > 0.0:
                         drivable_joints.append(f"joint{j}")
-            base_prim = stage.GetPrimAtPath(f"{arm_path}/base_link")
+            base_prim = stage.GetPrimAtPath(arm_path + ("/Geometry" if master else "") + "/base_link")
             base_world = xcache.GetLocalToWorldTransform(base_prim).ExtractTranslation()
             actual_xyz = [round(float(base_world[k]), 6) for k in range(3)]
             coord_err_mm = float(np.linalg.norm(np.array(actual_xyz) - np.array(exp_xyz))) * 1000.0
@@ -315,7 +319,9 @@ def main() -> int:
         # CHECK 4: 60 real PhysX steps (0.50 s at 120 Hz) stability verification
         # ------------------------------------------------------------------
         arms_view = Articulation(["/World/LeftArm", "/World/RightArm"])
-        base_links = RigidPrim(["/World/LeftArm/base_link", "/World/RightArm/base_link"])
+        rear = [f"/World/{side}MasterArm/Geometry/base_link" for side in ("Left", "Right")]
+        masters_view = Articulation(rear)
+        base_links = RigidPrim(["/World/LeftArm/base_link", "/World/RightArm/base_link", *rear])
         chassis_tracked_paths = [
             f"{ch_root}/Geometry/footprint/base_link",
             f"{ch_root}/Geometry/footprint/body_Link",
@@ -350,7 +356,7 @@ def main() -> int:
         init_prop_pos, _ = props_view.get_world_poses()
         init_prop_pos = init_prop_pos.numpy().copy()
         init_dof_names = list(arms_view.dof_names)
-        init_dof_pos = arms_view.get_dof_positions().numpy().copy()
+        init_dof_pos = np.vstack([arms_view.get_dof_positions().numpy(), masters_view.get_dof_positions().numpy()])
 
         max_updates = 200
         updates = 0
@@ -368,10 +374,10 @@ def main() -> int:
         final_prop_pos = final_prop_pos.numpy().copy()
         prop_lin_vel, _ = props_view.get_velocities()
         prop_lin_vel = prop_lin_vel.numpy().copy()
-        final_dof_pos = arms_view.get_dof_positions().numpy().copy()
-        final_dof_vel = arms_view.get_dof_velocities().numpy().copy()
+        final_dof_pos = np.vstack([arms_view.get_dof_positions().numpy(), masters_view.get_dof_positions().numpy()])
+        final_dof_vel = np.vstack([arms_view.get_dof_velocities().numpy(), masters_view.get_dof_velocities().numpy()])
 
-        sub = None
+        del sub  # Release the physics step subscription before stopping the timeline.
         timeline.stop()
 
         # Chassis & camera stand stability

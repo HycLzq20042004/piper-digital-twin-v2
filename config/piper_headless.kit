@@ -1,0 +1,44 @@
+[package]
+title = "PiPER Headless RTX"
+version = "6.2.0"
+
+# Keep the PhysX and camera extensions, without the interactive editors,
+# asset browsers, sample robots and extra simulation backends.
+[dependencies]
+"piper_physics" = {}
+"isaacsim.core.rendering_manager" = {}
+"omni.hydra.rtx" = {}
+"omni.replicator.core" = {}
+"omni.rtx.settings.core" = {}
+"omni.rtx.spg" = {}
+"omni.usd.schema.omni_lens_distortion" = {}
+
+[settings]
+exts."omni.kit.renderer.core".present.enabled = false
+omni.replicator.asyncRendering = false
+renderer.asyncInit = true
+renderer.gpuEnumeration.glInterop.enabled = false
+rtx-transient.dlssg.enabled = false
+rtx.hydra.mdlMaterialWarmup = true
+rtx.hydra.supportMultiTickRate = true
+rtx.rendering.perSensorTickTlas = true
+rtx.spg.enabled = true
+
+[settings.app]
+name = "PiPER-Headless"
+settings.fabricDefaultStageFrameHistoryCount = 3
+content.emptyStageOnStart = true
+runLoops.main.rateLimitEnabled = false
+runLoops.main.manualModeEnabled = true
+player.useFixedTimeStepping = false
+asyncRendering = false
+asyncRenderingLowLatency = false
+gatherRenderResults = true
+
+[settings.app.renderer]
+skipWhileMinimized = false
+sleepMsOnFocus = 0
+sleepMsOutOfFocus = 0
+
+[settings.persistent]
+omni.replicator.captureOnPlay = true

@@ -292,20 +292,23 @@ function update(data) {
     ? stateNames[data.state] || "连接中"
     : "网关断开";
   $("lamp").classList.toggle("on", ready);
-  $("authority").textContent = modeNames[s.control_mode] || "离线";
+  $("authority").textContent = s.macro ? "自动执行" : modeNames[s.control_mode] || "离线";
   $("hz").textContent = s.physics_hz ?? "—";
   $("overlay").hidden = ready;
-  $("welcome").textContent = starting ? "正在启动仿真" : "进入仿真工位";
+  $("welcome").textContent = starting
+    ? "正在自动启动后台仿真"
+    : "进入仿真工位";
   if (starting && !bootAt) bootAt = Date.now();
   const log = data.logs?.at(-1)?.text || "";
   $("boot").textContent = starting
-    ? "已等待 " +
+    ? "短袖 T 恤工位加载中 · 已等待 " +
       Math.floor((Date.now() - bootAt) / 1000) +
-      " 秒 · " +
-      (log.slice(-92) || "正在加载工位")
+      " 秒" +
+      (log ? " · " + log.slice(-76) : "")
     : data.state === "exited"
       ? "进程已退出，请查看系统日志。"
       : "选择显示模式以启动本机 Isaac Sim。";
+  $("quick").hidden = $("quickGui").hidden = starting;
   for (const b of all(
     "[data-control],#presets button,#colors button,#opening,#lift,#pitch",
   ))
@@ -396,7 +399,13 @@ function update(data) {
 }
 for (const img of all("img"))
   img.onerror = () =>
-    setTimeout(() => (img.src = img.getAttribute("src")), 1200);
+    setTimeout(() => {
+      const raw = img.getAttribute("src");
+      if (!raw) return;
+      const url = new URL(img.src || raw, location.href);
+      url.searchParams.set("retry", String(Date.now()));
+      img.src = url.href;
+    }, 1200);
 function connect() {
   const ws = new WebSocket("ws://" + location.host + "/ws/telemetry");
   ws.onmessage = (e) => {

@@ -2,7 +2,7 @@
 
 Reads config/rig_config.yaml and generates 4 relative-reference-only USD layers under scenes/:
   1. scenes/workstation_rig.usda    - GroundPlane + parked Cobot Magic Tracer2 chassis (+ lift/tilt camera stand) + front WorkTable (all with CollisionAPI)
-  2. scenes/dual_piper_rig.usda     - References workstation_rig.usda + mounts /World/LeftArm & /World/RightArm (full-physics piper.usdc) + 3 camera mount Xforms
+  2. scenes/dual_piper_rig.usda     - References workstation_rig.usda + mounts /World/LeftArm & /World/RightArm (full-physics piper.usdc) + two rear master arms + 3 camera mount Xforms
   3. scenes/environment_props.usda  - Soft uniform lab lighting + matte tabletop physics material + 3 test props (RedCube, TestBall, GreenBucket)
   4. scenes/main_digital_twin.usda  - Top-level stage assembling all layers via relative USD references only (zero drive-letter paths)
 
@@ -62,8 +62,8 @@ def _bootstrap_pxr() -> None:
 
 _bootstrap_pxr()
 
-import yaml  # noqa: E402
-from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade  # noqa: E402
+import yaml
+from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = PROJECT_ROOT / "config" / "rig_config.yaml"
@@ -388,7 +388,7 @@ def build_dual_piper_rig(cfg: dict) -> Path:
             "coordinate_frame": cfg["coordinate_frame"],
             "arm_spacing_m": float(arms["spacing_m"]),
             "piper_asset_sha256": str(arms["expected_asset_sha256"]),
-            "purpose": "Cobot Magic Tracer2 chassis + front WorkTable + dual full-physics PiPER arms (/World/LeftArm, /World/RightArm) + 3 camera mount Xforms.",
+            "purpose": "Cobot Magic Tracer2 chassis + front WorkTable + two front PiPER followers + two rear teaching arms + 3 camera mount Xforms.",
         },
     )
 
@@ -449,6 +449,17 @@ def build_dual_piper_rig(cfg: dict) -> Path:
         cam_cfg = cams[cam_key]
         mount_path = f"{cam_cfg['parent_prim_path']}/{cam_cfg['mount_prim_name']}"
         _author_camera_mount(stage, mount_path, cam_key, cam_cfg)
+
+    # Both teaching arms have identical URDF chains, including the master handles.
+    masters = cfg["master_arms"]
+    if not (SCENES_DIR / masters["asset_rel_path"]).is_file():
+        raise FileNotFoundError("Run convert_master_arm.py before assembling the rig")
+    for side in ("left", "right"):
+        mount = masters[side]
+        xf = UsdGeom.Xform.Define(stage, mount["prim_path"])
+        xf.GetPrim().GetReferences().AddReference(masters["asset_rel_path"])
+        xf.ClearXformOpOrder()
+        xf.AddTranslateOp().Set(Gf.Vec3d(*ch_pos) + Gf.Vec3d(*mount["xyz_m"]))
 
     # 3. Head camera mount directly under official mid_camera_link on CobotMagicChassis
     head_cfg = cams["head_camera"]

@@ -1,64 +1,99 @@
-# PiPER Digital Twin v2 (Isaac Sim 6.2 — Cobot Magic Tracer2 Offline Workstation)
+# PiPER Digital Twin v2
 
-Clean, self-contained, REP-103 (`+X` forward, `+Y` left, `+Z` up, ground `Z=0`) Isaac Sim 6.2 digital twin workspace featuring the official AgileX Cobot Magic Tracer2 mobile chassis (parked with `fix_base=True`, stripped of redundant master/old arms), dual full-physics PiPER follower arms (`assets/piper.usdc`) mounted at exact 1:1 OEM coordinates `(+0.23875, ±0.300, +0.775)`, lift/tilt front camera stand, and a front work table with physics test props.
+在 Windows 本机运行的四臂叠衣仿真工作站。Isaac Sim 6.2 负责 PhysX 仿真和四路 RTX 相机，FastAPI 提供网页控制台。前方两只 PiPER 操作衣物，后方两只示教臂保持原位。网页可以观察、点动、录制和回放，也可以让双臂从平铺开始，完成揉团、展开、铺平、同步折叠和撤手复查。
 
-## Structure
-- `assets/piper.usdc`: Verified full-physics PiPER arm asset (SHA256 `dc5a57e1348e0f43...`).
-- `assets/workstation/cobot_magic_tracer2_body.usd`: Self-contained binary USD converted from official `mobile_aloha_sim@v2.0.0:aloha_tracer2_dabai_dark.urdf` (4 arms stripped, zero dependency on `assets/upstream_official/`).
-- `config/rig_config.yaml`: Externalized chassis, camera lift/pitch, dual-arm 1:1 mounts, 3-camera DC1 intrinsics & nominal extrinsics (`calibrated: false`), front work table, lighting, and prop parameters.
-- `scenes/`: Modular relative-path USD layers (`workstation_rig.usda`, `dual_piper_rig.usda`, `environment_props.usda`, `main_digital_twin.usda`).
-- `scripts/convert_official_chassis.py`: Re-runnable headless URDF-to-USD converter producing `assets/workstation/cobot_magic_tracer2_body.usd`.
-- `scripts/build_workstation_stage.py`: Deterministically rebuilds all 4 layered `.usda` files from `config/rig_config.yaml`.
-- `scripts/verify_m1_stage.py`: Read-only headless Isaac Sim 6.2 verifier (path/reference audit, standalone chassis check, dual-arm 1:1 coords & Articulation check, 46-collider & clearance check, 60-step physics stability test).
-- `gateway/`: Windows FastAPI supervisor and WebSocket/MJPEG gateway.
-- `web/`: Static, build-free local console.
+**自动叠衣使用仿真网格反馈和几何运动规划。** 控制器直接读取袖口、肩线和下摆的三维位置，通过实测夹爪状态调节轨迹。相机用于观察、手动选点和数据采集。当前流程不依赖 VLA、训练权重或真机连接，成功率只反映这个仿真场景。
 
-## M5 叠衣服与成功数据集
+## 快速启动
 
-双击 `Start-Web-Console.cmd`，在顶部选“叠衣服 Cloth”和衣物，再点 Headless 启动。总览与头部画面共用操作模式。“单臂拉线”从衣角按住拖到落点，“双臂同步折”依次点左起点、右起点、左终点、右终点。同一条手势使用同一相机。世界坐标以米显示。“快捷操控”提供对折、再折、方块入桶和中断。切换任务或衣物会重启仿真实例，照明预设可在运行中直接切换。
+已有完整本地资产时，双击 `Start-Web-Console.cmd`，等待[本机控制台](http://127.0.0.1:8080/)显示就绪，即可点击 **双臂揉团并整叠**。默认启动 Headless 短袖 T 恤场景，关闭回放接收和成功自动采集。首次编译着色器期间会显示占位图。
 
-自动采集默认开启。在“重置衣物 / 道具”后执行第一次动作，接下来按仿真时钟每 50 ms 同步采集。成功并稳定 0.5 s 后，“成功数据集”显示首尾画面与 Episode。重新开始一次独立示范前请重置。数据保存在本机 `datasets/<任务>/`，RGB 为 uint8，深度为 uint16 毫米，零表示无返回值。TCP 位姿为世界系米和弧度，每帧 16 维关节数据依次为左臂 J1–J8、右臂 J1–J8。
+### 从 GitHub 首次安装
 
-Isaac Sim 6.2 使用原生 PhysX GPU Surface Deformable。闭爪时根据实测指端与网格顶点的重叠区域建立局部 PhysX 夹持约束，张爪时释放。折叠面积从求解后的网格投影并集估计，栅格间距 0.5 mm。关节和相机的采样频率按仿真时间计算，实际运行速度可在顶栏查看。刚体预设继续使用 CPU PhysX 和指面摩擦抓取。
-
-全链路验收命令为 `.\runtime\console-env\Scripts\python.exe scripts\verify_m5_cloth_and_data_e2e.py`。运行前关闭网关。报告位于 `evidence/m5_cloth_and_data_e2e.json`，折叠前后的真实相机帧位于 `evidence/snapshots_m5/`。
-
-## M4 网页示教
-
-双击 `Start-Web-Console.cmd`，在总览区点击“一键启动仿真操作台（Headless）”。离线卡片使用最近一次验收保存的整机截图；仿真就绪后自动切换至四路 RTX 实时画面。需要交互式 Kit 窗口时选择 GUI。
-
-在“快捷操控”点“作业预备姿”，再选择右臂、左臂或以右臂为主的镜像联动。点动步长与旋转步长成对显示。世界系使用 REP-103，末端系使用当前 TCP 的轴。展开“输入目标 TCP 位姿”可以输入世界绝对位姿；选末端系时，输入值相对于发令时的 TCP。位置以 m 输入，面板姿态以度输入，API 的 RPY 使用 rad。夹爪开度是两指间总距离。“快捷操控”默认展开精细末端与关节面板。勾选“启用键盘”，使用默认的“精细点动（按步长）”，W/S、A/D、Q/E 按所选坐标系和步长移动，J/L 旋转 Yaw，空格切换夹爪。选择“连续驾驶（长按 / 手柄）”可长按移动，松键停稳。
-
-在“轨迹回放与系统”点击“开始录制”，切回机械臂页执行动作，再点“停止并保存”。新文件出现在下拉列表首部；选择“手操双臂原轨迹”可复现独立的左右臂输入。录制以仿真时间每 20 ms 采样实测关节，右臂沿用 v1 的 `packet`，同帧左臂保存在 `left_packet`。文件完成后原子发布到 `evidence/manual_recordings/`。
-
-手动指令取得双臂控制权并停止回放。正常关节目标限速为 1.2 rad/s，总开度限速为 0.04 m/s。回零使用独立的 smoothstep 和临时 J5 阻尼。关节误差表使用本步施加的驱动目标；滑块旁的箭头显示最终目标。云台可独立调节。刚体抓取使用指面摩擦与 PhysX 接触。非相邻连杆自碰撞开启；固定连接的法兰与直接相邻关节共享相邻件排除规则。
-
-退出网关后可在 v2 根目录运行 `.\runtime\console-env\Scripts\python.exe scripts\verify_m4_teleop_e2e.py`。脚本使用本机 Edge 或 Chrome 的独立临时配置打开网页。报告位于 `evidence/m4_teleop_e2e.json`，四路原始 JPEG 位于 `evidence/snapshots/`。
-
-## M2 + M3 本机运行
-
-双击 `Start-Web-Console.cmd`，默认浏览器会打开 `http://127.0.0.1:8080/`。首次使用需要本机 Python 3.11+（`py -3`）和下载网关依赖的网络连接。独立环境在 `runtime/console-env`。Isaac Sim 默认路径为 `D:\IsaacSim\6.2.0`，可通过 `ISAAC_SIM_DIR` 指定其他 6.2 安装目录。
-
-选择 Headless 或 GUI，然后点“启动”。首次着色器编译期间页面会显示启动中与占位图。状态变为“就绪”后可选择录制并播放。关闭浏览器后网关继续运行，网页“停止”只停止仿真。在启动窗口按 Ctrl+C 可关闭网关及其子进程。Kit 缓存、日志在 `runtime/`，仿真标准输出在 `runtime/sim.log`。
-
-网关 API 默认仅允许反馈。网页中勾选“允许离线回放”会在启动时传入 `accept_replay=true`。历史轨迹从同级 `piper_digital_twin_20261103/evidence` 只读打开，左右臂只监听本机 UDP 8301/8302。不要移动两个项目的相对位置。仅右臂回放时，网关将左臂目标设为零。双臂镜像按 J1–J6 的 `[-1,+1,+1,-1,+1,-1]` 符号变换，总夹爪开度保持一致。角度单位 rad，夹爪开度单位 m。回放速度在开始播放时生效。平滑回零自动停止回放。Depth 显示与 RGB 对齐的虚拟光轴距离，伪彩范围 0–3 m。
-
-仿真可独立用 `D:\IsaacSim\6.2.0\python.bat scripts\sim_service.py --headless --accept-replay` 运行，也可用 `--gui`。独立进程和网关托管的仿真共用 8081、8301、8302 端口，每次启动一个。网页接口文档见本机 `/docs`。运行完整验收前先退出网关：
+1. 准备支持 Isaac Sim 6.2 的 Windows 工作站、RTX 显卡和本机 Python 3.11 或更高版本（`py -3`）。默认仿真安装目录为 `D:\IsaacSim\6.2.0`。如果装在其他目录，请将环境变量 `ISAAC_SIM_DIR` 设为包含 `python.bat` 的目录。
+2. 仓库已有前臂和底盘资产。后方两臂共用的 `piper_master.usdc` 需在本地生成。下载 [AgileX mobile_aloha_sim 对应版本](https://github.com/agilexrobotics/mobile_aloha_sim/tree/f799ae0192c0c2bbd502ec4d9bbec8c2633acd1a)，将完整源码解压到 `assets/upstream_official/mobile_aloha_sim/`。确认该目录直接包含 `aloha_new_description/urdf/aloha_tracer2_dabai_dark.urdf` 和相应网格文件。
+3. 在项目根目录打开 PowerShell，执行以下命令。已有 `assets/workstation/piper_master.usdc` 时可跳过转换。
 
 ```powershell
-.\runtime\console-env\Scripts\python.exe scripts\verify_m2_web_e2e.py
+$isaac = if ($env:ISAAC_SIM_DIR) { $env:ISAAC_SIM_DIR } else { 'D:\IsaacSim\6.2.0' }
+& "$isaac\python.bat" scripts\convert_master_arm.py --work $env:TEMP
+.\Start-Web-Console.cmd
 ```
 
-验收结果写入 `evidence/m2_web_e2e.json`。加 `--gui-smoke` 可额外验证从 Headless 重启到 GUI，以及仅监听反馈时的回放源过滤。清理检查以本次网关和子进程的 PID 与创建时间为准。
+启动器首次运行会联网安装 [网关依赖](gateway/requirements.txt) 到独立的 `runtime/console-env/`，并在本地生成棉布纹理和场景图集。网页无需 Node.js。启动后浏览器关闭不影响网关运行。网页“停止”只结束仿真，在启动窗口按 Ctrl+C 可退出网关并清理子进程。
 
-## Commands
+## 跑一轮叠衣
+
+| 起始状态 | 网页操作 | 适用场景 |
+| --- | --- | --- |
+| 平铺 | **双臂揉团并整叠** | 两臂抓起衣身、收拢、放开，待衣物落稳后重新规划。完整成功率按这条路径统计。 |
+| 随机姿态 | **L1 轻度揉乱** 或 **L2 重度成团** → 等待落稳 → **从当前状态展开并整叠** | 比较不同初始形态。可输入种子或选择“用上次”。 |
+| 分步调试 | **展开平铺** → 检查袖口和朝向 → **T 恤整叠** | 逐段检查抓点、翻折和松手回弹。 |
+
+用“俯视”观察轮廓和折边，用“桌面”检查夹持和高度。自动动作中按“中断”会解除夹持。请等“撤手复查中”结束再移动机械臂或重置。下一轮独立实验先点“重置 T 恤”。种子控制初始条件和规划，GPU 接触求解仍可能产生差异。
+
+### 双臂如何协作
+
+1. **展开与对齐**。优先抓取露出的下摆边角，提升时拉开衣身，落桌后检查边角回卷、覆盖率和偏航。L2 状态下若检查未通过且衣物仍在桌面，可再次抓袖抖展。
+2. **双侧同步收袖**。两侧分别选择可夹持的袖边，按实际抓点修正落点。夹持约束只作用于指垫间的局部布料。袖口落位受阻时允许一次小幅向外卸力，松手后仍有外露布边可局部补抓。
+3. **同步翻下摆**。根据肩线、衣身中段和下摆拟合折线，沿折线反射抓点得到目标。双腕共享二次 Bézier 弧线进度，利用中点下垂、两侧间距和五条布带的弧长调节张力，落边前先卸力，再依据两爪实测开度释放。
+4. **局部修正与复查**。根据折边偏移和高点分布选择修正动作。对成片残余褶皱，闭合指垫沿褶皱短轴小幅抚平。双手撤离后按相同标准重新判定，全程不靠重置衣物完成折叠。
+
+### 通过标准与实测
+
+| 阶段 | 检查项 |
+| --- | --- |
+| 展开 | 覆盖率 ≥ 82%，峰高 ≤ 22 mm，偏航绝对值 ≤ 12°，衣身居中、袖口展开，撤臂后保持 0.75 秒。 |
+| 整叠 | 轮廓面积比 0.37–0.49，较远袖口距中线 ≤ 90 mm，下摆差 ≤ 14 mm，峰高 ≤ 20 mm，顶点高度 P95 ≤ 12 mm，撤臂后稳定 1.25 秒。 |
+| 完整揉团任务 | 额外自由仿真 180 步（1.5 秒仿真时间）后复查。复查中断或形状漂移均不计成功。 |
+
+2026-12-17 的四路 RTX 网页基准关闭了自动采集。20 轮完整任务中，20 轮通过展开，19 轮进入最终检查，**12 轮通过撤手复查（60%）**。单轮实际耗时中位数为 109.7 秒，包含局部修正和稳定验收，不含启动、重置和额外 180 步复查。主要失败项是折层高度。之后加入了袖口受阻时的卸力动作，网页抽测 3 轮均通过，但没有触发该动作，尚不能据此判断它对总体成功率的影响。
+
+网页保留本次仿真最近 20 条整叠记录。“揉团到整叠”包含展开失败的完整任务。回弹量取两侧下摆在解夹到抬腕间较大的三维位移，包含垂直落稳距离。纵向应变表示布面路径长度变化，不能直接换算为牛顿。
+
+## 控制台与示教
+
+- **观察**。工位总览、头部、左腕、右腕各提供 640 × 480 MJPEG，支持 RGB 和伪彩深度。总览和头部支持画面交互。单臂从抓点拖到落点，双臂按左起点、右起点、左终点、右终点顺序点击，同一次手势使用同一相机。
+- **精细操作**。展开“高级手动控制”，选择左臂、右臂或镜像联动。启用键盘后，W/S、A/D、Q/E 平移，J/L 调整偏航，空格切换夹爪。可切换按步长点动或长按连续驾驶，也可输入 TCP 位姿、微调关节和云台。位置单位为米，面板姿态使用度，API 使用弧度。手动控制和平滑回零会停止回放。
+- **录制与回放**。手动示教每 20 ms 仿真时间采样一次，保存至 `evidence/manual_recordings/`。允许离线回放后，可使用双臂原轨迹、仅右臂或双臂镜像。历史约 49 Hz 轨迹按 `source_mono_ns` 定时，从同级 `piper_digital_twin_20261103/evidence/` 只读加载。没有旧目录也能运行自动叠衣。镜像的 J1–J6 符号为 `[-1,+1,+1,-1,+1,-1]`，夹爪总开度不变。
+- **成功采集**。在“系统与高级”开启“成功自动采集”。每 50 ms 仿真时间同步采样，完整揉团任务通过复查后才将 HDF5 写入本机 `datasets/<任务>/`。单独展开不产出整叠样本。RGB 为 uint8，深度为 uint16 毫米，0 表示无返回。关节按左 J1–J8、右 J1–J8 排列，TCP 使用世界系米和弧度。训练数据、手动轨迹、权重、运行缓存和新验收输出均由 Git 忽略。
+
+## 运行结构
+
+| 入口 | 用途 |
+| --- | --- |
+| [工作站配置](config/rig_config.yaml) · [主舞台](scenes/main_digital_twin.usda) | REP-103 世界系，X 向前、Y 向左、Z 向上。固定 Tracer2 底盘、四臂安装位、桌面与道具。DC1 外参为名义值，尚未实机标定。 |
+| [仿真服务](scripts/sim_service.py) · [相机](scripts/rtx_views.py) | 布料采用 PhysX GPU Surface Deformable，刚体预设使用 CPU PhysX。物理步长为 1/120 秒，每 3 步更新动作反馈，每 6 步采样验收。未采集时整叠画面按仿真时间 15 Hz 取帧，采集时为 20 Hz。实际步频见网页顶栏。 |
+| [感知](scripts/garment_perception.py) · [揉乱](scripts/garment_scrambler.py) · [展开](scripts/garment_unfold.py) | 初始姿态、网格特征、展开与对齐。 |
+| [动作序列](scripts/motion_primitives.py) · [收袖](scripts/shirt_sleeves.py) · [张力](scripts/shirt_tension.py) · [修正](scripts/shirt_repair.py) · [判定](scripts/task_judge.py) | 双臂闭环控制与几何验收。 |
+| [FastAPI 网关](gateway/app.py) · [静态网页](web/index.html) | 本机 8080 提供[接口文档](http://127.0.0.1:8080/docs)、四路视频和 20 Hz 遥测。内部控制使用 8081，左右臂 UDP 分别使用 8301、8302。 |
+
+## 验证与排查
+
+网页与纯物理批测使用相同的控制和判定逻辑。纯物理批测不渲染四路 RTX，耗时不能直接与网页对比。在项目根目录使用上文的 `$isaac`，先退出网关，再按需选择一条命令执行。
+
 ```powershell
-# (Optional) Re-convert stripped official Cobot Magic Tracer2 chassis to self-contained USD
-D:\IsaacSim\6.2.0\python.bat scripts\convert_official_chassis.py
+# 只读检查四臂舞台、碰撞体与 60 步物理稳定性
+& "$isaac\python.bat" scripts\verify_m1_stage.py
 
-# Rebuild all layered USD scenes from config/rig_config.yaml
-D:\IsaacSim\6.2.0\python.bat scripts\build_workstation_stage.py
+# ARM 从平铺开始物理揉团，L1/L2 从指定扰动开始，FRESH 用于平铺整叠
+$out = Join-Path $env:TEMP ("piper-fold-" + (Get-Date -Format yyyyMMdd-HHmmss))
+& "$isaac\python.bat" scripts\verify_prod_unfold.py --out $out ARM:17 ARM:18 L1:101 L2:201
 
-# Run read-only headless M1.5 verification (60 PhysX steps = 0.50 s)
-D:\IsaacSim\6.2.0\python.bat scripts\verify_m1_stage.py
+# 网页端到端测试，首次启动网关安装依赖后可用
+$py = '.\runtime\console-env\Scripts\python.exe'
+& $py scripts\verify_m5_cloth_and_data_e2e.py
+& $py scripts\verify_m4_teleop_e2e.py
+& $py scripts\verify_m2_web_e2e.py
 ```
+
+M5 检查衣物与采集链路，M4 需要本机 Edge 或 Chrome，M2 需要本机历史回放轨迹。网页验收报告和截图写入本机 `evidence/`。仿真启动异常先查看 `runtime/sim.log`，确认模型已生成、安装路径正确且端口空闲。手动启动 `scripts/sim_service.py --headless` 或 `--gui` 前请先停止网关托管的仿真。
+
+修改工位布局后，可用 Isaac Sim 的 `python.bat` 运行 `scripts/build_workstation_stage.py` 重建舞台。场景和衣物材质分别由 `scripts/build_room.py` 和 `scripts/cloth_builder.py` 生成。需要重新转换底盘时使用 `scripts/convert_official_chassis.py`。
+
+## 算法参考
+
+- [SpeedFolding](https://github.com/pantor/speedfolding/blob/db06519a2fd1e39b9ed2a2fa1610d08759ea1732/manipulation/heuristics/folding.py#L39-L80) 的对称落点计算
+- [Syncloth](https://github.com/Victorlouisdg/syncloth/blob/f6167cc780fec7175ed4ee50667daeefc468582f/syncloth/syncloth/folding/fold_arcs/position_trajectories/bezier.py#L12-L33) 的 Bézier 翻折弧线
+- [FlingBot](https://github.com/real-stanford/flingbot/blob/c5f35c785c6bc5d49282fb10117aa66ca04bf144/environment/simEnv.py#L140-L184) 的布面中点反馈
+- [Grasping Points Detection](https://github.com/arielherreraaguiar/Grasping-Points-Detection/blob/d28599ae261ce6cc694cb17cc12403d56bca0e13/test_dataset_keypoints_wrinkles/wrinkles-generator.py#L51-L100) 的褶皱方向估计

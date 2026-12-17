@@ -3,60 +3,54 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>PiPER · 双臂示教台</title>
-    <link rel="stylesheet" href="/style.css" />
-    <script defer src="/app.js"></script>
-    <script defer src="/workbench.js"></script>
+    <title>PiPER · 短袖 T 恤叠衣工作站</title>
+    <link rel="stylesheet" href="/style.css?v=bilateral-4" />
+    <script defer src="/app.js?v=unfold-5"></script>
+    <script defer src="/workbench.js?v=bilateral-15"></script>
   </head>
   <body>
     <header>
-      <div class="brand"><b>PiPER</b><span>双臂示教台</span></div>
+      <div class="brand"><b>PiPER</b><span>短袖 T 恤叠衣工作站</span></div>
       <div class="status">
         <i id="lamp"></i><strong id="state">连接中</strong
         ><span id="authority">离线</span><span>PhysX <b id="hz">—</b> Hz</span>
       </div>
     </header>
-    <div class="taskbar">
-      <label
-        >场景
-        <select id="task">
-          <option value="rigid_pick_place">刚体抓放 Rigid</option>
-          <option value="cloth_folding">叠衣服 Cloth</option>
-        </select></label
-      >
-      <label
-        >衣物
-        <select id="garment">
-          <option value="towel_rect">格纹方巾</option>
-          <option value="tshirt_flat">短袖 T 恤</option>
-        </select></label
-      >
-      <label
-        >照明
-        <select id="lighting">
-          <option value="studio_clean">摄影棚</option>
-          <option value="warm_home">暖色居室</option>
-          <option value="bright_lab">明亮实验室</option>
-        </select></label
-      >
-      <label
-        ><input type="checkbox" id="collect" checked /> 成功自动采集
-        <b id="total">0</b></label
-      >
-      <progress id="taskProgress" max="1" value="0"></progress
-      ><output id="taskResult">待命</output>
-    </div>
     <main>
       <section class="visual">
         <div class="bar">
-          <h1>工位监视</h1>
-
-          <div class="seg" id="colors">
-            <button data-v="rgb">RGB</button
-            ><button data-v="depth">Depth</button>
+          <div class="bar-left">
+            <h1>工位视图</h1>
+            <nav class="seg presets" id="presets" aria-label="总览视角">
+              <button data-v="full_rig" title="整机全景视角">全景</button
+              ><button data-v="table_close" title="桌面操作区特写">桌面</button
+              ><button data-v="front">正视</button
+              ><button data-v="side">侧视</button
+              ><button data-v="top">俯视</button>
+            </nav>
+          </div>
+          <div class="bar-right">
+            <div class="seg" id="colors">
+              <button data-v="rgb">RGB</button
+              ><button data-v="depth">Depth</button>
+            </div>
+            <button
+              id="toggleInteract"
+              class="ghost"
+              aria-pressed="false"
+              title="展开画面点选与拉线示教工具"
+            >
+              画面交互
+            </button>
           </div>
         </div>
-        <div class="interactions" role="group" aria-label="画面操作">
+        <div
+          class="interactions"
+          id="interactBar"
+          role="group"
+          aria-label="画面操作"
+          hidden
+        >
           <button data-click="hover" aria-pressed="true">点选悬停</button
           ><button data-click="pick" aria-pressed="false">点选抓取</button
           ><button data-click="place" aria-pressed="false">点选放置</button
@@ -64,12 +58,6 @@
           ><button data-click="dual" aria-pressed="false">双臂同步折</button
           ><output id="gestureHint"></output>
         </div>
-        <nav class="seg presets" id="presets" aria-label="总览视角">
-          <button data-v="full_rig">整机全景</button
-          ><button data-v="table_close">桌面特写</button
-          ><button data-v="front">正视</button
-          ><button data-v="side">侧视</button><button data-v="top">俯视</button>
-        </nav>
         <div class="hero">
           <img id="overview" src="/stream/overview" alt="整机全景" />
           <canvas
@@ -80,8 +68,8 @@
           ></canvas>
           <div class="overlay" id="overlay">
             <div class="launch">
-              <h2 id="welcome">进入仿真工位</h2>
-              <p id="boot">选择显示模式以启动本机 Isaac Sim。</p>
+              <h2 id="welcome">正在准备仿真工位</h2>
+              <p id="boot">等待后台 Isaac Sim 启动…</p>
               <button class="primary" id="quick">
                 一键启动仿真操作台（Headless）</button
               ><button id="quickGui">以 3D 窗口模式启动（GUI）</button>
@@ -90,7 +78,7 @@
         </div>
         <div class="feeds">
           <figure>
-            <img src="/stream/head" alt="头部相机" />
+            <img id="head" src="/stream/head" alt="头部相机" />
             <canvas
               class="sight"
               data-camera="head"
@@ -100,123 +88,235 @@
             <figcaption>头部相机</figcaption>
           </figure>
           <figure>
-            <img src="/stream/left_wrist" alt="左腕相机" />
+            <img id="left_wrist" src="/stream/left_wrist" alt="左腕相机" />
             <figcaption>左腕相机</figcaption>
           </figure>
           <figure>
-            <img src="/stream/right_wrist" alt="右腕相机" />
+            <img id="right_wrist" src="/stream/right_wrist" alt="右腕相机" />
             <figcaption>右腕相机</figcaption>
           </figure>
         </div>
       </section>
       <section class="panel">
         <nav class="tabs" aria-label="控制面板">
-          <button data-tab="arm" aria-selected="true">快捷操控</button
-          ><button data-tab="dataset">成功数据集</button
-          ><button data-tab="replay">轨迹回放与系统</button>
+          <button data-tab="arm" aria-selected="true">叠衣主控</button
+          ><button data-tab="dataset">采集记录</button
+          ><button data-tab="replay">系统与高级</button>
         </nav>
         <div class="content" id="arm">
-          <div class="line">
-            <h2>控制对象</h2>
-            <select id="armSelect">
-              <option value="right">右臂</option>
-              <option value="left">左臂</option>
-              <option value="mirror">双臂镜像联动</option>
-            </select>
-          </div>
-          <div class="actions" id="macros">
-            <button data-macro="auto_fold_half">双臂对折</button
-            ><button data-macro="auto_fold_quarter">双臂再折</button
-            ><button data-macro="auto_pick_cube_to_bucket">方块入桶</button
-            ><button id="cancelMotion">中断动作</button>
-          </div>
-          <div class="line">
-            <label><input id="keys" type="checkbox" /> 启用键盘</label>
-            <select id="keyMode" aria-label="键盘操作模式">
-              <option value="step" selected>精细点动（按步长）</option>
-              <option value="continuous">连续驾驶（长按 / 手柄）</option>
-            </select>
-          </div>
-          <small>W/S · X　A/D · Y　Q/E · Z　J/L · Yaw　空格 · 夹爪</small>
-          <small id="pad">手柄未连接</small>
-          <fieldset>
-            <legend>夹爪</legend>
-            <div class="line">
-              <button id="openGrip" data-control>张开</button
-              ><input
-                id="opening"
-                type="range"
-                min="0"
-                max="70"
-                step="1"
-                aria-label="夹爪开度"
-              /><output id="width">— mm</output
-              ><button id="closeGrip" data-control>夹紧</button>
+          <div class="workflow" id="shirtPrep">
+            <button
+              data-macro="auto_unfold_and_fold"
+              class="primary hero-btn"
+              title="展开铺平后双臂同步折叠，按需自动修正边角"
+            >
+              从当前状态展开并整叠
+            </button>
+            <div id="dropOptions" class="drop-options">
+              <label for="dropSeed">随机种子</label>
+              <input id="dropSeed" type="number" min="0" max="2147483647" step="1" placeholder="留空随机" />
+              <button id="reuseSeed" title="将上一轮种子填入输入框">用上次</button>
             </div>
-          </fieldset>
-          <details open>
-            <summary>精细末端 / 关节微调</summary>
-            <fieldset>
-              <legend>末端示教器</legend>
+            <button id="scrambleL1" title="生成偏转和局部卷曲的初始姿态，自由落桌">L1 轻度揉乱</button>
+            <button id="scrambleL2" title="将衣物收拢成多道褶皱后自由落桌">L2 重度成团</button>
+            <button data-macro="auto_gather_and_fold" class="gather-btn"
+              title="从平铺开始，双臂揉团、展开、收袖。根据实测折线同步翻摆，在空中校正张力。撤手复查通过后才保存成功样本。">双臂揉团并整叠</button>
+            <output id="dropStatus" aria-live="polite"></output>
+            <button
+              data-macro="auto_unfold_flatten"
+              title="仅执行动态抖展与铺平放正，不折叠"
+            >
+              展开平铺
+            </button>
+            <button
+              data-macro="auto_fold_half"
+              title="仅适用于已经平铺放正的 T 恤"
+            >
+              T 恤整叠
+            </button>
+            <button data-macro="auto_fold_quarter" hidden>双臂再折</button>
+            <button data-macro="auto_pick_cube_to_bucket" hidden>
+              方块入桶
+            </button>
+          </div>
+          <div class="actions util-actions" id="macros">
+            <button id="reset" data-control title="将 T 恤恢复为初始平整状态">
+              重置 T 恤</button
+            ><button id="ready" data-control title="双臂移动到桌面作业预备姿">
+              预备位</button
+            ><button id="home" data-control title="双臂平滑回零">回零</button
+            ><button id="cancelMotion" class="stop-btn" title="立即中断当前自动动作">
+              中断
+            </button>
+          </div>
+          <div class="progress-card">
+            <div class="line">
+              <span class="muted-label">任务状态</span>
+              <output id="taskResult">待命</output>
+            </div>
+            <progress id="taskProgress" max="1" value="0"></progress>
+          </div>
+          <section id="finish" aria-label="T 恤折叠检查" hidden>
+            <div class="line">
+              <b>边角高度 <small>mm</small></b>
+              <span id="foldHistory"></span>
+            </div>
+            <div
+              id="cornerReadings"
+              title="俯视方向。每个数值为对应角区内布料最高点到桌面的距离。"
+            >
+              <span>下摆左 <b id="hem_left">—</b></span>
+              <span>下摆右 <b id="hem_right">—</b></span>
+              <span>折边左 <b id="fold_left">—</b></span>
+              <span>折边右 <b id="fold_right">—</b></span>
+            </div>
+            <output id="foldQuality"></output>
+            <output id="tensionStatus" hidden
+              title="袖口距离按各侧最外端到衣身中线计算。根据布面两条纵向路径的长度变化估算拉伸。回弹取左右下摆从松爪到撤手的较大位移。"></output>
+            <output id="repairStatus" hidden></output>
+            <details id="foldTrials" hidden>
+              <summary id="foldStats"></summary>
+              <div id="foldRows"></div>
+            </details>
+          </section>
+          <details id="advancedManual" class="advanced-box">
+            <summary>高级手动控制（示教 / 关节 / 夹爪 / 云台）</summary>
+            <div class="advanced-body">
               <div class="line">
-                <select id="frame" aria-label="点动坐标系">
-                  <option value="world">世界坐标系</option>
-                  <option value="ee">末端坐标系</option></select
-                ><select id="step" aria-label="点动步长">
-                  <option value="5">5 mm / 2°</option>
-                  <option value="20" selected>20 mm / 5°</option>
-                  <option value="50">50 mm / 10°</option>
+                <h2>控制对象</h2>
+                <select id="armSelect">
+                  <option value="right">右臂</option>
+                  <option value="left">左臂</option>
+                  <option value="mirror">双臂镜像联动</option>
                 </select>
               </div>
-              <div class="jog" id="jog"></div>
-              <div class="tcp" id="tcp">TCP　—</div>
-
-              <details id="targetPose">
-                <summary>输入目标 TCP 位姿</summary>
-                <div id="poseInputs"></div>
-                <button id="move" data-control>移动至目标</button>
-              </details>
-            </fieldset>
-            <fieldset>
-              <legend>关节示教</legend>
-              <div id="sliders"></div>
-            </fieldset>
-          </details>
-          <fieldset>
-            <legend>前中相机云台</legend>
-            <div class="stand">
-              <label
-                >升降 <output id="liftVal"></output
-                ><input
-                  id="lift"
-                  aria-label="升降高度"
-                  type="range"
-                  min="0"
-                  max=".5"
-                  step=".005" /></label
-              ><label
-                >俯仰 <output id="pitchVal"></output
-                ><input
-                  id="pitch"
-                  aria-label="俯仰角"
-                  type="range"
-                  min="-29.79"
-                  max="29.79"
-                  step=".1"
-              /></label>
+              <div class="line">
+                <label><input id="keys" type="checkbox" /> 启用键盘</label>
+                <select id="keyMode" aria-label="键盘操作模式">
+                  <option value="step" selected>精细点动（按步长）</option>
+                  <option value="continuous">连续驾驶（长按 / 手柄）</option>
+                </select>
+              </div>
+              <small>W/S · X　A/D · Y　Q/E · Z　J/L · Yaw　空格 · 夹爪</small>
+              <small id="pad">手柄未连接</small>
+              <fieldset>
+                <legend>夹爪</legend>
+                <div class="line">
+                  <button id="openGrip" data-control>张开</button
+                  ><input
+                    id="opening"
+                    type="range"
+                    min="0"
+                    max="70"
+                    step="1"
+                    aria-label="夹爪开度"
+                  /><output id="width">— mm</output
+                  ><button id="closeGrip" data-control>夹紧</button>
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend>末端示教器</legend>
+                <div class="line">
+                  <select id="frame" aria-label="点动坐标系">
+                    <option value="world">世界坐标系</option>
+                    <option value="ee">末端坐标系</option></select
+                  ><select id="step" aria-label="点动步长">
+                    <option value="5">5 mm / 2°</option>
+                    <option value="20" selected>20 mm / 5°</option>
+                    <option value="50">50 mm / 10°</option>
+                  </select>
+                </div>
+                <div class="jog" id="jog"></div>
+                <div class="tcp" id="tcp">TCP　—</div>
+                <details id="targetPose">
+                  <summary>输入目标 TCP 位姿</summary>
+                  <div id="poseInputs"></div>
+                  <button id="move" data-control>移动至目标</button>
+                </details>
+              </fieldset>
+              <fieldset>
+                <legend>关节示教</legend>
+                <div id="sliders"></div>
+              </fieldset>
+              <fieldset>
+                <legend>前中相机云台</legend>
+                <div class="stand">
+                  <label
+                    >升降 <output id="liftVal"></output
+                    ><input
+                      id="lift"
+                      aria-label="升降高度"
+                      type="range"
+                      min="0"
+                      max=".5"
+                      step=".005" /></label
+                  ><label
+                    >俯仰 <output id="pitchVal"></output
+                    ><input
+                      id="pitch"
+                      aria-label="俯仰角"
+                      type="range"
+                      min="-29.79"
+                      max="29.79"
+                      step=".1"
+                  /></label>
+                </div>
+              </fieldset>
             </div>
-          </fieldset>
-          <div class="actions">
-            <button id="ready" class="primary" data-control>作业预备姿</button
-            ><button id="home" data-control>平滑回零</button
-            ><button id="reset" data-control>重置衣物 / 道具</button>
-          </div>
+          </details>
         </div>
         <div class="content" id="dataset" hidden>
           <h2>成功 Episode</h2>
           <div id="cards"></div>
         </div>
         <div class="content" id="replay" hidden>
+          <fieldset>
+            <legend>场景与采集设置</legend>
+            <label
+              >场景
+              <select id="task">
+                <option value="rigid_pick_place">刚体抓放 Rigid</option>
+                <option value="cloth_folding" selected>叠衣服 Cloth</option>
+              </select></label
+            >
+            <label
+              >衣物
+              <select id="garment">
+                <option value="towel_rect">格纹方巾</option>
+                <option value="tshirt_flat" selected>短袖 T 恤</option>
+              </select></label
+            >
+            <label
+              >照明
+              <select id="lighting">
+                <option value="studio_clean">摄影棚</option>
+                <option value="warm_home">暖色居室</option>
+                <option value="bright_lab">明亮实验室</option>
+              </select></label
+            >
+            <label class="inline-check"
+              ><input type="checkbox" id="collect" /> 成功自动采集（已存
+              <b id="total">0</b> 条）</label
+            >
+          </fieldset>
+          <fieldset>
+            <legend>仿真进程</legend>
+            <div class="line">
+              <select id="display">
+                <option value="headless">Headless</option>
+                <option value="gui">GUI</option></select
+              ><label
+                ><input
+                  type="checkbox"
+                  id="accept"
+                />允许离线回放</label
+              >
+            </div>
+            <div class="actions">
+              <button id="start">启动</button><button id="stop">停止</button
+              ><button id="restart">重启</button>
+            </div>
+          </fieldset>
           <fieldset>
             <legend>双臂手操录制</legend>
             <div class="line">
@@ -253,54 +353,38 @@
             <progress id="progress" max="1" value="0"></progress
             ><output id="elapsed"></output>
           </fieldset>
-          <div id="system">
-            <fieldset>
-              <legend>仿真进程</legend>
-              <div class="line">
-                <select id="display">
-                  <option value="headless">Headless</option>
-                  <option value="gui">GUI</option></select
-                ><label
-                  ><input
-                    type="checkbox"
-                    id="accept"
-                    checked
-                  />允许离线回放</label
-                >
-              </div>
-              <div class="actions">
-                <button id="start">启动</button><button id="stop">停止</button
-                ><button id="restart">重启</button>
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend>关节遥测</legend>
-              <table>
-                <thead>
-                  <tr>
-                    <th>轴</th>
-                    <th colspan="3">左臂</th>
-                    <th colspan="3">右臂</th>
-                  </tr>
-                  <tr>
-                    <th></th>
-                    <th>实测</th>
-                    <th>目标</th>
-                    <th>误差</th>
-                    <th>实测</th>
-                    <th>目标</th>
-                    <th>误差</th>
-                  </tr>
-                </thead>
-                <tbody id="telemetry"></tbody>
-              </table>
-              <small id="udp"></small>
-            </fieldset>
-            <fieldset>
-              <legend>运行日志</legend>
-              <pre id="log" tabindex="0"></pre>
-            </fieldset>
-          </div>
+          <details class="advanced-box">
+            <summary>关节遥测与运行日志</summary>
+            <div id="system" class="advanced-body">
+              <fieldset>
+                <legend>关节遥测</legend>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>轴</th>
+                      <th colspan="3">左臂</th>
+                      <th colspan="3">右臂</th>
+                    </tr>
+                    <tr>
+                      <th></th>
+                      <th>实测</th>
+                      <th>目标</th>
+                      <th>误差</th>
+                      <th>实测</th>
+                      <th>目标</th>
+                      <th>误差</th>
+                    </tr>
+                  </thead>
+                  <tbody id="telemetry"></tbody>
+                </table>
+                <small id="udp"></small>
+              </fieldset>
+              <fieldset>
+                <legend>运行日志</legend>
+                <pre id="log" tabindex="0"></pre>
+              </fieldset>
+            </div>
+          </details>
         </div>
         <p role="status" id="notice"></p>
       </section>

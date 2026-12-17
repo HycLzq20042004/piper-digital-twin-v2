@@ -66,6 +66,16 @@ arms:
     damping: [40.0, 40.0, 40.0, 12.0, 12.0, 12.0, 8.0, 8.0]
     max_force: [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 10.0, 10.0]
 
+# Official bl_base_joint / br_base_joint, measured from the parked footprint.
+master_arms:
+  asset_rel_path: ../assets/workstation/piper_master.usdc
+  left:
+    prim_path: /World/LeftMasterArm
+    xyz_m: [-0.379, 0.3075, 0.901]
+  right:
+    prim_path: /World/RightMasterArm
+    xyz_m: [-0.379, -0.3075, 0.901]
+
 work_table:
   # 摆放在 Cobot Magic 正前方 (+X) 的作业实验桌（四腿 + 四横梁全碰撞体）
   # 桌面前沿 X = +0.500 m：距双臂基座 (0.23875 m) 为 0.26125 m（舒适双臂覆盖），距 Tracer2 前保险杠 (0.3411 m) 净距 0.159 m（无干涉）
@@ -193,9 +203,9 @@ task_preset: rigid_pick_place
 cloth_asset: towel_rect
 visual_preset: studio_clean
 visual_presets:
-  studio_clean: {temperature_k: 5500, intensity: 1100, mat: Linen}
-  warm_home: {temperature_k: 3500, intensity: 960, mat: Oak}
-  bright_lab: {temperature_k: 6600, intensity: 1850, mat: Wall}
+  studio_clean: {temperature_k: 5750, intensity: 2050, overhead: 750, dome: 410, mat: Linen}
+  warm_home: {temperature_k: 3900, intensity: 1550, overhead: 630, dome: 370, mat: Oak}
+  bright_lab: {temperature_k: 6400, intensity: 2450, overhead: 1150, dome: 530, mat: Wall}
 
 lighting:
   dome_intensity: 900.0

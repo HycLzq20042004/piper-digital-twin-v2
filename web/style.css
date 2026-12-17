@@ -33,22 +33,23 @@ header,
   gap: 8px;
 }
 header {
-  height: 58px;
+  height: 50px;
   justify-content: space-between;
-  background: #19212b;
+  background: #171f28;
   border-bottom: 1px solid var(--line);
-  padding: 0 22px;
+  padding: 0 18px;
 }
 .brand b {
-  font: italic 800 27px Arial;
+  font: italic 800 24px Arial;
   color: var(--accent);
-  letter-spacing: -1.5px;
+  letter-spacing: -1.2px;
 }
 .brand span {
-  font-size: 17px;
-  border-left: 1px solid #55606a;
-  padding-left: 13px;
-  margin-left: 7px;
+  font-size: 15px;
+  border-left: 1px solid #495763;
+  padding-left: 12px;
+  margin-left: 6px;
+  color: #d7e2ea;
 }
 .status {
   color: var(--muted);
@@ -65,28 +66,50 @@ header {
   background: var(--on);
 }
 main {
-  height: calc(100dvh - 108px);
+  height: calc(100dvh - 50px);
   max-width: 2000px;
   margin: auto;
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(415px, 1fr);
-  gap: 14px;
-  padding: 14px;
+  grid-template-columns: minmax(0, 1.55fr) minmax(360px, 0.9fr);
+  gap: 12px;
+  padding: 12px;
 }
 .visual,
 .panel {
   min-height: 0;
   min-width: 0;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 10px;
   overflow: hidden;
   background: var(--panel);
 }
 .visual {
-  padding: 14px;
+  padding: 12px;
   display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr) minmax(100px, 23%);
+  grid-template-rows: auto minmax(0, 1fr) minmax(108px, 24%);
+  gap: 9px;
+}
+.visual.interactive {
+  grid-template-rows: auto auto minmax(0, 1fr) minmax(108px, 24%);
+}
+.bar-left,
+.bar-right {
+  display: flex;
+  align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
+}
+button.ghost {
+  background: transparent;
+  border-color: #3a4a58;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 5px 9px;
+}
+button.ghost[aria-pressed="true"] {
+  color: #0d2724;
+  background: #95d9c8;
+  border-color: #95d9c8;
 }
 .bar,
 .line {
@@ -141,7 +164,7 @@ button.primary:hover:enabled {
   font-size: 12px;
 }
 .presets button {
-  flex: 1;
+  padding: 5px 10px;
 }
 .hero,
 figure {
@@ -326,7 +349,7 @@ progress {
 }
 .sl {
   display: grid;
-  grid-template-columns: 22px minmax(50px, 1fr) 155px;
+  grid-template-columns: 22px minmax(50px, 1fr) minmax(168px, auto);
   align-items: center;
   gap: 8px;
   font-size: 12px;
@@ -335,6 +358,7 @@ progress {
   text-align: right;
   color: var(--muted);
   font-size: 11px;
+  white-space: nowrap;
 }
 .stand label {
   flex: 1;
@@ -349,6 +373,101 @@ progress {
 }
 .actions {
   margin: 7px 0;
+}
+.workflow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 8px;
+}
+.workflow .drop-options, #dropStatus, .workflow .gather-btn {
+  grid-column: 1 / -1;
+}
+.workflow:has(#dropOptions:not([hidden])) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.drop-options {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+.drop-options input {
+  flex: 1;
+  min-width: 0;
+  width: 6rem;
+}
+#dropStatus {
+  font: 12px/1.5 system-ui, sans-serif;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+#dropStatus:empty { display: none; }
+.workflow .hero-btn {
+  grid-column: 1 / -1;
+  padding: 11px 12px;
+  font-size: 15px;
+  border-radius: 7px;
+  letter-spacing: 0.4px;
+}
+.workflow button {
+  padding: 8px 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.util-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.util-actions button {
+  padding: 6px 4px;
+  font-size: 12px;
+  background: #1f2a34;
+  border-color: #364552;
+  color: #cdd8e0;
+}
+.util-actions .stop-btn:enabled {
+  border-color: #6a4448;
+  color: #f3b0b5;
+}
+.progress-card {
+  padding: 9px 11px;
+  margin-bottom: 10px;
+  background: #121b23;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.progress-card .line {
+  margin-bottom: 6px;
+}
+.muted-label {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.advanced-box {
+  margin-top: 10px;
+  border: 1px solid #2c3843;
+  border-radius: 7px;
+  background: #141c24;
+  padding: 7px 10px;
+}
+.advanced-box > summary {
+  margin: 0;
+  font-size: 12px;
+  color: #b7c6d1;
+  user-select: none;
+}
+.advanced-body {
+  padding-top: 10px;
+}
+.inline-check {
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
 }
 .content[hidden],
 [hidden] {
@@ -434,8 +553,65 @@ th[colspan] {
 .taskbar progress {
   width: 90px;
 }
+#finish {
+  margin: 8px 0 10px;
+  padding: 8px 10px 0;
+  background: #111a22;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 12px;
+}
+#finish .line {
+  justify-content: space-between;
+  margin: 0 0 6px;
+}
+#finish small { display: inline; color: var(--muted); }
+#foldHistory { color: var(--muted); text-align: right; }
+#tensionStatus:not([hidden]), #repairStatus:not([hidden]) {
+  display: block;
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  color: #b0e6d9;
+  background: #16302f;
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+#repairStatus[data-state="miss"] { background: #382a21; color: #f6bf87; }
+#foldTrials { border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+#foldTrials summary { cursor: pointer; color: #bbccda; padding: 8px 0; }
+#foldRows { max-height: 185px; overflow: auto; }
+#foldRows > div { border-top: 1px solid var(--line); padding: 7px 0; line-height: 1.6; }
+#foldRows b { color: var(--on); }
+#foldRows b.miss { color: var(--accent); }
+#foldRows span { display: block; color: var(--muted); }
+#cornerReadings {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+#cornerReadings span {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 9px;
+  color: #bacbd6;
+  background: #1c2a35;
+  border-radius: 4px;
+}
+#cornerReadings b { color: var(--on); }
+#cornerReadings b.high { color: var(--accent); }
+#foldQuality {
+  display: block;
+  padding: 5px 0 8px;
+  color: #a4d6cc;
+  font: 12px/1.5 monospace;
+  font-variant-numeric: tabular-nums;
+}
 #taskResult {
-  font: 12px monospace;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+  font: 12px/1.5 monospace;
 }
 .sight {
   position: absolute;
@@ -444,6 +620,10 @@ th[colspan] {
   transform: translate(-50%, -50%);
   cursor: crosshair;
   touch-action: none;
+  pointer-events: none;
+}
+.visual.interactive .sight {
+  pointer-events: auto;
 }
 #cards article {
   border-bottom: 1px solid var(--line);
@@ -462,11 +642,13 @@ th[colspan] {
   color: #092820;
   background: #7ef1b9;
   border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
   z-index: 5;
 }
 @media (min-width: 901px) {
   main {
-    grid-template-columns: minmax(370px, 0.85fr) minmax(0, 1.65fr);
+    grid-template-columns: minmax(345px, 0.72fr) minmax(0, 1.78fr);
   }
   .panel {
     grid-column: 1;
@@ -487,7 +669,7 @@ th[colspan] {
     padding: 8px;
   }
   .sl {
-    grid-template-columns: 20px 1fr 137px;
+    grid-template-columns: 20px minmax(40px, 1fr) minmax(152px, auto);
     gap: 4px;
   }
 }
@@ -506,17 +688,50 @@ th[colspan] {
     display: block;
   }
   .visual {
-    height: 62vh;
-    min-height: 370px;
+    height: auto;
+    grid-template-rows: auto auto auto auto auto auto;
+    gap: 6px;
     margin-bottom: 8px;
   }
+  .hero { aspect-ratio: 4 / 3; width: 100%; }
+  .feeds { aspect-ratio: 3 / 1; width: 100%; }
+  #finish { margin: 0; }
   .panel {
     min-height: 420px;
   }
   .content {
     overflow: visible;
   }
+  .sticky-actions {
+    position: static;
+    margin: 8px 0 0;
+    padding: 8px 0 0;
+  }
   .feeds {
     gap: 4px;
   }
+}
+@media (max-width: 480px) {
+  header { height: 43px; white-space: nowrap; }
+  .brand b { font-size: 22px; }
+  .brand span { display: none; }
+  .taskbar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .taskbar label { min-width: 0; gap: 3px; white-space: nowrap; }
+  .taskbar select { min-width: 0; flex: 1; padding: 6px 1px; }
+  .taskbar progress { width: 100%; }
+  .interactions button, .tabs button, .presets button {
+    padding: 5px 2px;
+    font-size: 11px;
+  }
+  .interactions button { flex: 1 0 auto; padding-inline: 6px; }
+  .tabs button:last-child { flex: 1.5; }
+  #macros, #shirtPrep { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .content { padding: 8px; }
+  .sl { grid-template-columns: 20px minmax(36px, 1fr) auto; }
 }

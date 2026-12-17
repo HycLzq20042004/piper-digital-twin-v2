@@ -18,11 +18,25 @@ from gateway.supervisor import ROOT, Supervisor
 from scripts.replay_feeder import Replay, load_samples, recordings
 from scripts.wire import CAMERAS
 
+AUTO_START_OPTIONS = {
+    "headless": True,
+    "accept_replay": False,
+    "auto_collect": False,
+    "task_preset": "cloth_folding",
+    "cloth_asset": "tshirt_flat",
+    "visual_preset": "studio_clean",
+}
+
 
 @asynccontextmanager
 async def lifespan(app):
     global sim, player
     sim, player = Supervisor(), Replay()
+    if os.environ.get("PIPER_AUTO_START") == "1":
+        try:
+            sim.start(dict(AUTO_START_OPTIONS))
+        except ValueError as exc:
+            sim.log("Auto-start skipped: " + str(exc))
     task = asyncio.create_task(sim.poll(player))
     try:
         yield
@@ -162,6 +176,18 @@ async def home():
         return await sim.action("smooth_home")
 
 
+class Scramble(BaseModel):
+    level: Literal["L1", "L2"] = "L1"
+    seed: int | None = Field(default=None, ge=0, le=2147483647)
+
+
+@app.post("/api/action/scramble_cloth")
+async def scramble_cloth(options: Scramble | None = None):
+    async with sim.lock:
+        player.stop()
+        return await sim.action("scramble_cloth", (options or Scramble()).model_dump())
+
+
 @app.post("/api/action/reset_props")
 async def props():
     async with sim.lock:
@@ -279,7 +305,15 @@ class Stroke(BaseModel):
 
 
 class Macro(BaseModel):
-    name: Literal["auto_fold_half", "auto_fold_quarter", "auto_pick_cube_to_bucket"]
+    name: Literal[
+        "auto_fold_half",
+        "auto_fold_quarter",
+        "auto_pick_cube_to_bucket",
+        "auto_unfold_flatten",
+        "auto_unfold_and_fold",
+        "auto_gather_and_fold",
+    ]
+    seed: int | None = Field(default=None, ge=0, le=2147483647)
 
 
 class Velocity(BaseModel):

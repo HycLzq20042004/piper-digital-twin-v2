@@ -1,0 +1,30 @@
+[package]
+title = "PiPER Physics"
+version = "6.2.0"
+[dependencies]
+"isaacsim.core.experimental.prims" = {}
+"isaacsim.core.simulation_manager" = {}
+"isaacsim.core.version" = {}
+"omni.physics.physx" = {}
+"omni.physics.stageupdate" = {}
+"omni.physx.commands" = {}
+"omni.physx.tensors" = {}
+"omni.warp.core" = {}
+"omni.pip.compute" = {}
+"omni.kit.pip_archive" = {}
+"omni.usd" = {}
+"omni.timeline" = {}
+[settings.app]
+name = "PiPERPhysics"
+version = "6.2.0"
+settings.persistent = false
+useFabricSceneDelegate = true
+fastShutdown = true
+file.ignoreUnsavedStage = true
+vulkan = true
+[settings.persistent]
+app.stage.upAxis = "Z"
+app.stage.timeCodeRange = [0, 1000000]
+physics.visualizationSimulationOutput = false
+physics.visualizationDisplayJoints = false
+physics.resetOnStop = true

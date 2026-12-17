@@ -2,22 +2,22 @@
 
 import numpy as np
 import omni.replicator.core as rep
-from PIL import Image
 from pxr import Gf, UsdGeom
 
 PRESETS = {
-    "full_rig": (-0.15, -2.24, 2.48),
-    "table_close": (1.48, -0.85, 1.52),
+    "full_rig": (1.60, -2.20, 1.94),
+    "table_close": (1.48, -0.68, 1.52),
     "iso": (-0.85, -1.35, 1.75),
     "front": (2.5, 0, 1.40),
     "side": (0.55, -2.3, 1.35),
-    "top": (0.35, 0, 2.85),
+    "top": (0.70, 0, 1.68),
 }
 
 
 class Views:
     def __init__(self, stage, config):
         self.overview = UsdGeom.Camera(stage.GetPrimAtPath("/World/OverviewCamera"))
+        self.overview.CreateProjectionAttr(UsdGeom.Tokens.perspective)
         paths = {"overview": "/World/OverviewCamera"}
         for key, cfg in config.items():
             path = f"{cfg['parent_prim_path']}/{cfg['mount_prim_name']}/Camera"
@@ -62,8 +62,11 @@ class Views:
         if value not in PRESETS:
             raise ValueError("Unknown overview preset")
         up = (1, 0, 0) if value == "top" else (0, 0, 1)
-        self.overview.GetFocalLengthAttr().Set(31.0 if value == "full_rig" else 24.0)
-        target = (0.72, 0, 0.79) if value == "table_close" else (0.35, 0, 0.62)
+        focal_mm = {"full_rig": 36.0, "table_close": 40.0, "top": 48.0}
+        self.overview.GetFocalLengthAttr().Set(focal_mm.get(value, 24.0))
+        target = {"table_close": (0.71, 0, 0.88), "top": (0.70, 0, 0.75)}.get(value, (0.38, 0, 0.76))
+        if value == "full_rig":
+            target = (0.31, 0, 0.77)
         view = Gf.Matrix4d().SetLookAt(Gf.Vec3d(*PRESETS[value]), Gf.Vec3d(*target), Gf.Vec3d(*up))
         self.overview.GetPrim().GetAttribute("xformOp:transform").Set(view.GetInverse())
         self.preset = value
@@ -142,15 +145,19 @@ class Views:
                 }
                 bridge.raw.put_nowait((self.mode, pics))
             return
-        image = {}
+        image, stream = {}, {}
         for name in self.products:
             rgb, depth = self.rgb[name].get_data(), self.depth[name].get_data()
             if not all(isinstance(a, np.ndarray) and a.shape[:2] == (480, 640) for a in (rgb, depth)):
                 self.latest = {}
                 self.calibration = {}
                 return
-            image[name + "_rgb"] = np.asarray(Image.fromarray(rgb).convert("RGB"))
+            # Copy the native buffer before RTX reuses it. The JPEG worker
+            # handles RGBA. Dataset and pixel clients retain RGB-D views.
+            color = rgb.copy()
+            image[name + "_rgb"] = color[..., :3]
             image[name + "_depth"] = depth.reshape(480, 640).copy()
+            stream[name] = color if self.mode == "rgb" else image[name + "_depth"]
         self.latest = image
         for name, annot in self.params.items():
             data = annot.get_data()
@@ -165,5 +172,5 @@ class Views:
                 fx, fy, cx, cy = abs(proj[0, 0]) * 320, abs(proj[1, 1]) * 240, 319.5, 239.5
             self.calibration[name] = np.linalg.inv(mat), fx, fy, cx, cy
         self.sequence += 1
-        if self.sequence % 11 and not bridge.raw.full():
-            bridge.raw.put_nowait((self.mode, {k: image[k + "_" + self.mode] for k in self.products}))
+        if not bridge.raw.full():
+            bridge.raw.put_nowait((self.mode, stream))

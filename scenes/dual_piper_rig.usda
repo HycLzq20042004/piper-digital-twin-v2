@@ -4,7 +4,7 @@
         double arm_spacing_m = 0.6
         string coordinate_frame = "REP-103"
         string piper_asset_sha256 = "dc5a57e1348e0f43885ff0396674ced5d2f4b2d3be16ad84dc55449d2b33853e"
-        string purpose = "Cobot Magic Tracer2 chassis + front WorkTable + dual full-physics PiPER arms (/World/LeftArm, /World/RightArm) + 3 camera mount Xforms."
+        string purpose = "Cobot Magic Tracer2 chassis + front WorkTable + two front PiPER followers + two rear teaching arms + 3 camera mount Xforms."
         string schema = "piper-digital-twin-rig-v2-mobile"
     }
     defaultPrim = "World"
@@ -323,6 +323,22 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
             }
         }
+    }
+
+    def Xform "LeftMasterArm" (
+        prepend references = @../assets/workstation/piper_master.usdc@
+    )
+    {
+        double3 xformOp:translate = (-0.379, 0.3075, 0.901)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "RightMasterArm" (
+        prepend references = @../assets/workstation/piper_master.usdc@
+    )
+    {
+        double3 xformOp:translate = (-0.379, -0.3075, 0.901)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
     }
 }
 
