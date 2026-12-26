@@ -280,7 +280,14 @@ async def cloth_run(report):
             await wait(lambda s: not s["pinched"] and s["arms"][arm]["actual"][6] > 0.055)
             rejected_quarter = await client.post("/api/control/macro", json={"name": "auto_fold_quarter"})
             assert rejected_quarter.status_code in (400, 409), rejected_quarter.text
-            # Auto-reset after manual cloth grip and complete a full T-shirt fold.
+            # Explicitly reset after manual cloth grip (auto_fold_half refuses non-canonical shirts)
+            # and complete a full T-shirt fold.
+            await post("action/reset_props")
+            reset_step = (await status())["steps"]
+            await wait(
+                lambda s: s["steps"] >= reset_step + 24 and s["cloth"]["on_table"] and s["garment_obs"]["canonical"],
+                30,
+            )
             await post("control/macro", {"name": "auto_fold_half"})
             s = await wait(lambda s: s.get("task_success") and not s.get("macro"), 160)
             assert (

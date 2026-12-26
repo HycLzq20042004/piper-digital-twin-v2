@@ -246,7 +246,11 @@ async def run(report):
             await browser.until(
                 "document.querySelector('#quick') && !document.querySelector('#quick').disabled && document.querySelector('#state').textContent==='已停止'"
             )
-            await browser.js("document.querySelector('#quick').click()")
+            await browser.js(
+                "document.querySelector('#task').value='rigid_pick_place';"
+                "document.querySelector('#accept').checked=true;"
+                "document.querySelector('#quick').click()"
+            )
             t = time.monotonic()
             while time.monotonic() - t < 360:
                 remember()

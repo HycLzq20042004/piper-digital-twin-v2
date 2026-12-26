@@ -201,6 +201,7 @@ cameras:
 
 task_preset: rigid_pick_place
 cloth_asset: towel_rect
+shirt_material: heavy
 visual_preset: studio_clean
 visual_presets:
   studio_clean: {temperature_k: 5750, intensity: 2050, overhead: 750, dome: 410, mat: Linen}

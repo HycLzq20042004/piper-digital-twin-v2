@@ -134,6 +134,8 @@ class DatasetRecorder:
             meta = {
                 "task": config["task_preset"],
                 "visual_preset": config["visual_preset"],
+                "cloth_asset": config.get("cloth_asset") if config["task_preset"] == "cloth_folding" else None,
+                "fabric": config.get("fabric"),
                 "source": self.source,
                 "final_metrics": metrics,
                 "created_s": time(),

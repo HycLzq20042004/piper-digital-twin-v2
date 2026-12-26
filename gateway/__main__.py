@@ -15,6 +15,7 @@ AUTO_START_OPTIONS = {
     "auto_collect": False,
     "task_preset": "cloth_folding",
     "cloth_asset": "tshirt_flat",
+    "shirt_material": "heavy",
     "visual_preset": "studio_clean",
 }
 

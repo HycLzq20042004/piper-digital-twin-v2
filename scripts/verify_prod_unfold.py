@@ -67,8 +67,11 @@ def confirmed_gather(row, seed, end_step):
 
 
 def main():
+    from cloth_builder import SHIRT_FABRICS
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--shirt-material", choices=tuple(SHIRT_FABRICS), default="heavy")
     parser.add_argument("cases", nargs="+")
     args = parser.parse_args()
     for case in args.cases:
@@ -132,7 +135,9 @@ def main():
         SimulationManager.set_backend("warp")
         SimulationManager.set_device("cuda:0")
 
-        cloth = Cloth(stage, "tshirt_flat")
+        cfg["shirt_material"] = args.shirt_material
+        cloth = Cloth(stage, "tshirt_flat", args.shirt_material)
+        cfg["fabric"] = cloth.fabric
         contacts = ContactMonitor(
             stage, [cfg["arms"][s]["prim_path"] for s in ("left", "right")]
         )
@@ -286,6 +291,7 @@ def main():
                 "motion_hz": round(timing["physics_steps"] / max(1e-6, motion_s), 2),
                 "elapsed": round(time.monotonic() - t, 1),
                 "motion_elapsed_s": round(motion_s, 2),
+                "fabric": cloth.fabric,
                 **timing,
                 "success": bool(completed and st["task_success"] and st["retracted"] and not motion.error and not motion.held),
                 "checks": st.get("shirt_checks"),
@@ -310,6 +316,7 @@ def main():
         print("TOTAL", sum(x[1] for x in outcomes), "/", len(outcomes), flush=True)
         full = [x for x in outcomes if x[0] == "ARM"]
         if full:
+            passed = [x for x in full if x[1]]
             print(
                 "ARM",
                 json.dumps({
@@ -319,6 +326,8 @@ def main():
                     "success_rate": sum(x[1] for x in full) / len(full),
                     "median_s": float(np.median([x[3] for x in full])),
                     "median_steps": float(np.median([x[4] for x in full])),
+                    "successful_median_s": float(np.median([x[3] for x in passed])) if passed else None,
+                    "successful_median_steps": float(np.median([x[4] for x in passed])) if passed else None,
                 }),
                 flush=True,
             )

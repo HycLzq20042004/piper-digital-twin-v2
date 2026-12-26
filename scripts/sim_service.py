@@ -73,8 +73,16 @@ class Controller:
         self.goal = self.target.copy()
         self.rate = np.array([1.2] * 6 + [0.02, 0.02])
         self.transit_rate = np.array([2.0] * 6 + [0.02, 0.02])
-        self.clear_rate = np.array([2.5] * 6 + [0.02, 0.02])
         self.fling_rate = np.array([3.2] * 6 + [0.02, 0.02])
+        # Simulation-only automatic shirt moves. Keep manual, home, UDP,
+        # recording playback and rigid manipulation on their original limits.
+        thick = config.get("shirt_material") == "heavy"
+        self.shirt_rates = {
+            "travel": np.array([3.7 if thick else 3.2] * 6 + [0.065, 0.065]),
+            "vertical": np.array([2.5 if thick else 2.2] * 6 + [0.050, 0.050]),
+            "close": np.array([1.2] * 6 + [0.055, 0.055]),
+            "carry": np.array([1.7] * 6 + [0.02, 0.02]),
+        }
         self.ready_xyz = [[0.61, 0.30, top + 0.20], [0.61, -0.30, top + 0.20]]
         mast = config["robot_chassis"]
         self.stand = Articulation(mast["prim_path"] + "/Geometry/footprint/body_Link")
@@ -252,6 +260,9 @@ class Controller:
             elif path == "/macro":
                 self.judge.shirt_requested = False
                 self.judge.unfold_requested = False
+                if self.motion.shirt_finishes != self.last_shirt_finish:
+                    self.shirt_started = (issued, self.steps, data["name"])
+                    self.cycle_cost = {"solver_s": 0.0, "camera_s": 0.0, "renders": 0}
             elif path == "/fold_stroke" and self.cloth and self.config["cloth_asset"] == "tshirt_flat":
                 self.judge.shirt_requested = True
                 self.judge.unfold_requested = False
@@ -264,7 +275,7 @@ class Controller:
             elif path == "/macro" and data["name"] == "auto_unfold_flatten":
                 # Standalone unfold/flatten does not auto-write a folding episode.
                 self.dataset.reset()
-            elif path != "/velocity_jog" or self.motion.jog:
+            elif (path != "/velocity_jog" or self.motion.jog) and not self.motion.error:
                 self.dataset.begin(
                     "macro" if path == "/macro" else "manual" if path == "/velocity_jog" else "click"
                 )
@@ -463,14 +474,18 @@ class Controller:
                 or (self.motion.phase in ("corners", "tuck") and
                     self.motion.tcp_goal[:, 2].min() > self.config["work_table"]["top_z_m"] + 0.085)
             )
-            if transit and not self.motion.held:
+            if self.motion.fast_shirt:
+                phase = self.motion.phase
+                if not self.motion.held and (transit or phase in ("verify_flat", "inspect")):
+                    rate = self.shirt_rates["travel"]
+                elif phase in ("lower", "retreat", "repair_lift") and not self.motion.held:
+                    rate = self.shirt_rates["vertical"]
+                elif phase in ("pinch", "pinch_soft") or (phase == "release" and not self.motion.held):
+                    rate = self.shirt_rates["close"]
+                elif self.motion.airborne:
+                    rate = self.shirt_rates["carry"]
+            elif transit and not self.motion.held:
                 rate = self.transit_rate
-                # Only accelerate unloaded traverses between raised work
-                # poses. Preserve contact, gripper and gather velocities.
-                if (self.motion.shirt_stage in ("sleeves", "hem", "smooth", "repair")
-                        and self.motion.phase in ("approach", "repair_hover", "repair_check", "check_edges")
-                        and self.motion.tcp_goal[:, 2].min() >= self.config["work_table"]["top_z_m"] + 0.10):
-                    rate = self.clear_rate
             increment = np.clip(delta, -rate * dt, rate * dt)
             if transit:
                 # Land the joints together. Independently saturating each one
@@ -563,6 +578,8 @@ class Controller:
                 self.shirt_started = None
         feedback = self.motion.fold_control
         fold_snapshot = {**feedback, "samples": list(feedback.get("samples", ()))}
+        if "compression" in feedback:
+            fold_snapshot["compression"] = list(feedback["compression"])
         for key in ("cuffs", "corner_draw", "shoulder_draw"):
             if key in feedback:
                 fold_snapshot[key] = dict(feedback[key])
@@ -596,6 +613,11 @@ class Controller:
                 "seat_spread_mm": repair["seat_spread_mm"] if repair else None,
                 "repair_count": len(repair["passes"]) if repair else 0,
                 "recoil_mm": self.motion.fold_control.get("recoil_mm"),
+                "slip_mm": feedback.get("slip_mm"),
+                "vertical_mm": feedback.get("vertical_mm"),
+                "relief_mm": feedback.get("relief_mm"),
+                "float_mm": feedback.get("float_mm"),
+                "compression": fold_snapshot.get("compression"),
                 "lip_mm": self.motion.fold_control.get("lip_mm"),
                 "cuff_regrasp": self.motion.fold_control.get("cuffs", {}).get("regrasp", []),
                 "cuff_inward_mm": feedback.get("cuffs", {}).get("inward_mm"),
@@ -649,6 +671,7 @@ class Controller:
             "task_preset": self.config["task_preset"],
             "visual_preset": self.config["visual_preset"],
             "cloth_asset": self.config["cloth_asset"],
+            "fabric": self.cloth.fabric if self.cloth else None,
             "physics_backend": "GPU"
             if self.stage.GetPrimAtPath("/World/PhysicsScene")
             .GetAttribute("physxScene:enableGPUDynamics")
@@ -783,7 +806,7 @@ def main():
         from cloth_builder import Cloth
         from pxr import PhysxSchema
 
-        for name in ("task_preset", "visual_preset", "cloth_asset"):
+        for name in ("task_preset", "visual_preset", "cloth_asset", "shirt_material"):
             cfg[name] = os.getenv("PIPER_" + name.upper(), cfg[name])
         stage.DefinePrim("/World/Room", "Xform").GetReferences().AddReference(
             str(ROOT / "scenes/realistic_room_env.usda")
@@ -796,7 +819,8 @@ def main():
             phys.CreateBroadphaseTypeAttr("GPU")
             SimulationManager.set_backend("warp")
             SimulationManager.set_device("cuda:0")
-            cloth = Cloth(stage, cfg["cloth_asset"])
+            cloth = Cloth(stage, cfg["cloth_asset"], cfg["shirt_material"])
+            cfg["fabric"] = cloth.fabric
         from contact_monitor import ContactMonitor
 
         contacts = ContactMonitor(stage, [cfg["arms"][s]["prim_path"] for s in ("left", "right")])

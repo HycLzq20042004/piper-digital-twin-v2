@@ -140,7 +140,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         bridge = self.server.bridge
         if self.path == "/status":
-            self.reply(200, json.dumps(bridge.status, allow_nan=False).encode())
+            try:
+                body = json.dumps(bridge.status, allow_nan=False).encode()
+            except ValueError as exc:
+                self.reply(500, json.dumps({"detail": f"Invalid status value: {exc}"}).encode())
+                return
+            self.reply(200, body)
         elif self.path.startswith("/frame/") and self.path[7:] in CAMERAS:
             frame = bridge.frames.get(self.path[7:])
             if frame:

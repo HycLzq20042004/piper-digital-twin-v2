@@ -24,7 +24,9 @@ def fold_geometry(cloth, p, starts, table):
     travel = np.clip(x - starts[:, 0].mean(), 0.298, 0.318)
     landing = min(starts[:, 0].mean() + travel, 0.86)
     ridge = np.percentile(middle[:, 2], 90) - table
-    lift = np.clip(travel * 0.46 - np.clip(ridge - 0.004, 0, 0.009), 0.131, 0.148)
+    # A nearly half-span apex leaves less slack at mid-turn. Retain the
+    # clearance reduction for ridges and cap the height in the IK workspace.
+    lift = np.clip(travel * 0.49 - np.clip(ridge - 0.004, 0, 0.009), 0.131, 0.148)
     return float(landing), float(lift), float(crease)
 
 
@@ -50,6 +52,7 @@ class HemControl:
         self.motion = motion
         c = motion.c
         self.cloth = c.cloth
+        self.heavy = self.cloth.fabric["name"] == "heavy"
         self.table = c.config["work_table"]["top_z_m"]
         self.sides = sides
         self.ids = [motion.held_anchor[i] for i in range(2)]
@@ -84,6 +87,7 @@ class HemControl:
         self.last_sag = None
         self.sag_still = 0
         self.extra_span = 0.0
+        self.seat_lead = 0.0
 
     def length(self, p):
         return np.linalg.norm(np.diff(p[self.strips], axis=1), axis=2).sum(axis=1)
@@ -106,8 +110,16 @@ class HemControl:
             if label == "unclamp":
                 self.origin = ends
             elif self.origin is not None:
-                sample["recoil_mm"] = round(float(np.linalg.norm(ends - self.origin, axis=1).max()) * 1000, 2)
-                self.log["recoil_mm"] = sample["recoil_mm"]
+                shift = (ends - self.origin) * 1000
+                # Separate a normal drop onto the stack from in-plane slip.
+                # Maxima are independent, possibly on different sides.
+                recoil = {
+                    "recoil_mm": round(float(np.linalg.norm(shift, axis=1).max()), 2),
+                    "slip_mm": round(float(np.linalg.norm(shift[:, :2], axis=1).max()), 2),
+                    "vertical_mm": round(float(np.max(abs(shift[:, 2]))), 2),
+                }
+                sample.update(recoil)
+                self.log.update(recoil)
             self.log["samples"].append(sample)
         # A sagging midpoint follows the hem upward as the wrists open.
         # Stop adding width once that response saturates.
@@ -144,6 +156,11 @@ class HemControl:
             limit = 0.005 * np.clip((t - 0.72) / 0.20, 0, 1)
             if strain.max() > 0.012:
                 limit = 0.0
+            if self.heavy:
+                # Feed the panel over the hinge while there is still air
+                # below it. Ease the extra reach out during the last drop.
+                limit = min(limit, 0.002) + 0.006 * np.sin(np.pi * (t - 0.72) / 0.28)
+                limit *= np.clip(1 - strain.max() / 0.015, 0, 1)
             self.draw += np.clip(limit - self.draw, -0.0015, 0.0015)
         width = self.spread + self.extra_span * np.clip((0.90 - t) / 0.22, 0, 1)
         dx = self.draw + self.in_air
@@ -160,7 +177,7 @@ class HemControl:
         p = self.cloth.points()
         slack = self.panel_slack(p)
         self.log["air_slack_mm"] = round(slack * 1000, 1)
-        reach = max(0.0, slack - 0.019)
+        reach = max(0.0, slack - (0.012 if self.heavy else 0.019))
         advance = min(0.010, 0.55 * reach, 0.869 - xy[:, 0].max())
         if advance > 0.002 and (self.length(p) / self.lengths).max() < 1.018:
             self.in_air = advance
@@ -182,12 +199,23 @@ class HemControl:
         ridge = float(np.percentile(hinge, 90) - self.table)
         self.log["hinge_mm"] = round(1000 * ridge, 1)
         draw = min(budget, max(0.75 * (slack - 0.016), 0.8 * (ridge - 0.016)))
+        if self.heavy and ridge > 0.016 and budget > 0.003 and (self.length(p) / self.lengths).max() < 1.012:
+            # Free both corners from the underlayer before tensioning a
+            # stalled fold. Limit the height and preserve reach for retreat.
+            lift = min(0.016, ridge - 0.009)
+            yield xy, z + lift
+            self.log["float_mm"] = round(lift * 1000, 1)
+            p = self.cloth.points()
+            draw = min(budget, max(draw, min(0.008, ridge - 0.012)))
+            if (self.length(p) / self.lengths).max() > 1.016:
+                yield xy, z
+                return
         if draw < 0.003 or (self.length(p) / self.lengths).max() > 1.016:
             return
         origin = xy.copy()
         for fraction in (0.5, 1.0):
             xy = origin + [fraction * draw, 0.0]
-            yield xy, z + 0.004 * (1 - fraction)
+            yield xy, z + (0.012 if "float_mm" in self.log else 0.004) * (1 - fraction)
             p = self.cloth.points()
             if (self.length(p) / self.lengths).max() > 1.016:
                 break
@@ -197,11 +225,23 @@ class HemControl:
         """Square the rim, then let excess transverse strain relax in place."""
         ends, grips, span, strain = self.read("seat" if not unload else "unload")
         skew = np.clip(0.32 * (ends[0, 0] - ends[1, 0]), -0.004, 0.004)
+        if self.heavy:
+            if not unload:
+                self.seat_lead = skew
+            elif skew * self.seat_lead < 0:
+                # Do not reverse an already completed correction on release.
+                skew = 0.0
         pull = np.clip((self.width - span) * 0.35, -0.003, 0.003)
         if unload:
             pull = min(pull, 0.0)
         xy = xy + np.array([[-skew, pull], [skew, -pull]])
         xy[:, 0] += np.clip(0.001 - 0.06 * np.maximum(strain, 0), -0.002, 0.001)
+        if self.heavy and unload:
+            # Avoid one last forward tug at release. Convert excess length
+            # to millimetres of wrist back-off, bounded to protect alignment.
+            relief = np.clip(self.lengths * np.maximum(strain, 0) + 0.001, 0, 0.004)
+            xy[:, 0] -= relief
+            self.log["relief_mm"] = np.round(relief.astype(float) * 1000, 2).tolist()
         # Leave workspace for lifting with the same wrist pitch at
         # the far end of the mat. Shift both wrists equally to keep yaw.
         xy[:, 0] -= max(0.0, xy[:, 0].max() - 0.871)

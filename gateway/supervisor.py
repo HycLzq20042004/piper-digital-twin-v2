@@ -70,7 +70,7 @@ class Supervisor:
             cmd = f'cmd.exe /d /s /c ""{kit}" "scripts\\sim_service.py" {flags}"'
             env = dict(os.environ, PIPER_CONTROL_TOKEN=token, PYTHONUNBUFFERED="1")
             env["PIPER_AUTO_COLLECT"] = "1" if opts.get("auto_collect", True) else "0"
-            for name in ("task_preset", "cloth_asset", "visual_preset"):
+            for name in ("task_preset", "cloth_asset", "visual_preset", "shirt_material"):
                 if opts.get(name):
                     env["PIPER_" + name.upper()] = opts[name]
             for key in ("VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH", "PYTHONEXE"):
@@ -103,16 +103,26 @@ class Supervisor:
         self.log("Starting Isaac Sim " + flags)
 
     def release(self):
-        if self.job:
-            self.job.Close()
-            self.job = None
-        if self.process:
-            self.process.wait(timeout=10)
-            self.process = None
-        if self.reader:
-            self.reader.close()
-            self.reader = None
-        self.snapshot = {}
+        try:
+            if self.job:
+                self.job.Close()
+                self.job = None
+            if self.process:
+                try:
+                    self.process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+                    try:
+                        self.process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass
+                finally:
+                    self.process = None
+        finally:
+            if self.reader:
+                self.reader.close()
+                self.reader = None
+            self.snapshot = {}
 
     async def stop(self):
         if self.process:
@@ -161,6 +171,10 @@ class Supervisor:
             raise ValueError("Simulation is not ready")
         response = await self.http.post("/" + name, json=data or {}, timeout=5.0)
         if response.status_code != 200:
-            raise ValueError(response.json().get("detail", "Simulation busy"))
+            try:
+                detail = response.json().get("detail", "Simulation busy")
+            except ValueError:
+                detail = response.text.strip() or f"Simulation error ({response.status_code})"
+            raise ValueError(detail)
         self.log(name + (" " + str(data) if data else ""))
         return response.json()

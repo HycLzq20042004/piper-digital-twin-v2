@@ -19,6 +19,7 @@ class Motion:
         self.tension = None
         self.phase_epoch = 0
         self.inspection_passed = False
+        self.descending_hem = False
         self.shirt_stage = None
         self.jog = None
         self.held = set()
@@ -75,6 +76,7 @@ class Motion:
             # not drag a torso layer when the intended edge slipped away.
             if float(distances.min()) > 0.033:
                 hits = hits[:0]
+                anchor = None
             else:
                 hits = hits[np.linalg.norm(rest[hits] - rest[anchor], axis=1) <= 0.014]
                 if self.shirt_stage == "sleeves":
@@ -87,6 +89,8 @@ class Motion:
                         order = np.argsort(np.linalg.norm(rest[hits] - rest[hint], axis=1))
                         hits = hits[order[:2]]
                         anchor = int(hits[0])
+                    else:
+                        anchor = None
                 elif rest[hint, 0] <= 0.54:
                     # A line grasp hinges freely as the hem turns over. A rigid
                     # rectangle here forces a second fold back under the hand.
@@ -264,6 +268,7 @@ class Motion:
         table_z = self.c.config["work_table"]["top_z_m"]
 
         cloth = self.c.cloth
+        heavy = cloth.fabric["name"] == "heavy"
 
         def hem_ends(points):
             # Inverted shirts swap the material IDs, but the left wrist
@@ -281,7 +286,7 @@ class Motion:
             yield move("approach", start, 0.866, 0.026, 0.12)
             # Settle the wrist above the cloth before making contact. A single
             # rate-limited joint move from approach can rake the seam sideways.
-            for margin in (0.022, 0.011, 0.005):
+            for margin in (0.022, 0.007):
                 yield move("lower", start, contact + margin, dwell=0.075)
             yield move("lower", start, contact, dwell=0.12)
             if label == "hem":
@@ -295,8 +300,9 @@ class Motion:
             elif label == "sleeves":
                 # On an open sleeve use the closest contact in the narrow
                 # pad patch. Hint the exposed rim only when it folds back.
+                curl_thresh = 0.004 if heavy else 0.009
                 for i, vid in enumerate(cuff_hints):
-                    if curl[i] > 0.009 or contact[i] > table_z + 0.026:
+                    if curl[i] > curl_thresh or contact[i] > table_z + 0.026:
                         self.pinch_hints[i] = vid
             yield move("pinch_soft" if label == "sleeves" else "pinch", start, contact, 0.0, 0.15)
             if label == "sleeves" and not {0, 1}.issubset(self.held):
@@ -344,6 +350,10 @@ class Motion:
                     # Cap common reach without changing the relative lead.
                     xy[:, 0] -= max(0.0, xy[:, 0].max() - 0.870)
                     arch = 4 * t * (1 - t)
+                    if heavy and t > 0.5:
+                        # Roll the free panel over the fold line before
+                        # lowering it onto the already turned sleeves.
+                        arch += 0.11 * np.sin(2 * np.pi * (t - 0.5)) ** 2
                     xy[:, 1] += np.array([1, -1]) * spread * arch
                 else:
                     # Spread the correction across four waypoints; bring
@@ -357,6 +367,9 @@ class Motion:
                     # the outward bias by the middle of the turn.
                     xy[:, 1] += np.array([1, -1]) * curl * 0.25 * max(0.0, np.sin(2 * angle)) * (t < 0.5)
                 z = contact + (landing - contact) * t + lift * arch
+                # A shared progress parameter switches both wrists back to
+                # contact speed at the apex, regardless of shirt position.
+                self.descending_hem = label == "hem" and t >= 0.5
                 yield move(label, xy, z, dwell=0.05)
                 if tension and step == count - 2:
                     for target, height in tension.approach(xy, z):
@@ -367,13 +380,16 @@ class Motion:
                     yield move("panel_draw", end, height, dwell=0.075)
                 for unload in (False, True):
                     end, z = tension.seat(end, z, unload)
-                    yield move("seat", end, z, dwell=0.125)
+                    yield move("seat", end, z, dwell=0.10 if heavy else 0.125)
                 self.seat_spread_mm = np.round((end[:, 1] - xy[:, 1]) * [1000, -1000], 2).tolist()
                 # Open in place. Both pins come off on the same measured
                 # opening in step(), before either wrist may rise.
                 yield move("release", end, z, 0.018, 0.10)
                 # Hold a narrow gap until both sets of fingers clear the
                 # surface. A wide opening here pulls on a curled corner.
+                if heavy:
+                    # Keep the pads nearly closed until the rolled edge is clear.
+                    yield move("retreat", end, z + 0.008, 0.005, 0.05)
                 yield move("retreat", end, z + 0.018, 0.006, 0.075)
                 tension.read("free")
                 yield move("retreat", end, z + 0.041, 0.012, 0.08)
@@ -398,6 +414,13 @@ class Motion:
                 # release. Otherwise the bases can bind during the lift.
                 clear = end.copy()
                 clear[:, 1] += seam_shift
+                if heavy:
+                    # The bases may be deflected apart over the centreline.
+                    # Lift from the *measured* spacing, never back towards
+                    # the pinched target as the jaws come off the cuff.
+                    sign = np.array([1, -1])
+                    actual = self.c.ik.measured()[0][:, 1]
+                    clear[:, 1] = sign * np.maximum(clear[:, 1] * sign, actual * sign)
                 yield move("retreat", clear, seat_z + 0.022, 0.008, 0.075)
                 yield move("retreat", clear + pair(0, 0.018), 0.86, 0.028, 0.12)
             else:
@@ -466,8 +489,9 @@ class Motion:
         reach = sh_x - float(np.median(hem))
         bias = float(np.clip(0.55 * (0.312 - reach), 0, 0.004))
         cuffs["bias_mm"] = round(1000 * bias, 1)
+        sleeve_lift = 0.049 - 0.5 * bias + (min(0.014, 0.35 * float(curl.max())) if heavy else 0.0)
         yield from fold("sleeves", sleeve_starts, sleeve_ends, z_pick, table_z + 0.038,
-                        0.049 - 0.5 * bias, 18 if bias > 0.002 else 19)
+                        sleeve_lift, 18 if bias > 0.002 else 19)
 
         # The two cuffs must both have turned before the hem may cover
         # them. Avoid dragging an open sleeve across a finished panel.
@@ -476,16 +500,49 @@ class Motion:
         if max(cuffs["released"]["reach_mm"]) >= 99:
             yield from recover_cuffs(self, table_z)
             measured = cloth.points()
-        # A stamp helps a local peak on a flat base. Avoid compressing
-        # a broad low ridge into a second crease on the opposite edge.
+        # On heavy fabric, collapse a tall (> 36 mm) sleeve loop strictly from
+        # above its apex first; approaching from the side with a bearing offset
+        # can hook inside the loop and pull it higher.
+        if heavy:
+            med_y = float(np.median(measured[:, 1]))
+            for _ in range(2):
+                cur_max = float(measured[:, 2].max())
+                if not (table_z + 0.036 < cur_max <= table_z + 0.078):
+                    break
+                peak = measured[measured[:, 2].argmax()]
+                arm_i = 0 if peak[1] >= med_y else 1
+                px = float(np.clip(peak[0] - 0.002, 0.680, 0.855))
+                py = float(np.clip(peak[1], -0.055 if arm_i == 0 else -0.240, 0.240 if arm_i == 0 else 0.055))
+                ready_p = np.asarray(self.c.ready_xyz, dtype=float)
+                for pz in (0.865, 0.825, 0.802, 0.786, 0.779):
+                    pts_cmd = ready_p.copy()
+                    pts_cmd[arm_i] = [px, py, pz]
+                    yield "tuck", pts_cmd, {arm_i: 0.002, 1 - arm_i: 0.07}, 0.08 if pz > 0.780 else 0.20
+                pts_cmd = ready_p.copy()
+                pts_cmd[arm_i] = [px, py, 0.865]
+                yield "retreat", pts_cmd, 0.07, 0.15
+                measured = cloth.points()
+                if float(measured[:, 2].max()) >= cur_max - 0.003:
+                    break
+        # A stamp helps a local peak on a flat base. On heavy fabric, flatten
+        # sleeve bumps vertically BEFORE any lateral tuck sweep so the rim does
+        # not collapse outward.
         flat_base = np.percentile(measured[:, 2], 95) < table_z + 0.008
-        press_limit = 0.016 if flat_base else 0.019
-        if (measured[:, 2].max() > table_z + press_limit and
-                cloth.metrics(points=measured)["cuff_offset_mm"] < 88):
+        press_limit = 0.015 if heavy else (0.016 if flat_base else 0.019)
+        cuff_cap = 96 if heavy else 88
+        for flatten_pass in range(2 if heavy else 1):
+            cur_peak = float(measured[:, 2].max())
+            need_peak = table_z + (press_limit if flatten_pass == 0 else 0.018)
+            if not (cur_peak > need_peak and cloth.metrics(points=measured)["cuff_offset_mm"] < cuff_cap):
+                break
             yield from flatten_sleeves(self, table_z)
             measured = cloth.points()
+            if float(measured[:, 2].max()) >= cur_peak - 0.0015:
+                break
         # Closed-loop symmetric cuff tuck: sweep any slightly protruding cuff inboard without dragging torso.
         for tuck_pass in range(3):
+            if heavy and float(measured[:, 2].max()) > table_z + 0.030:
+                break
             cuff_pts = measured[cloth.cuffs]
             med_y = float(np.median(measured[:, 1]))
             cuff_off = np.abs(cuff_pts[:, 1] - med_y)
@@ -526,9 +583,14 @@ class Motion:
             if cloth.metrics(points=measured)["cuff_offset_mm"] >= cuff_off.max() * 1000 - 0.5:
                 break
         med_y = float(np.median(measured[:, 1]))
+        # A seated cuff has no free edge to push inwards. On a raised
+        # double layer a second lateral pass can lift the first sleeve.
+        # Keep the vertical peak correction available for tall ridges.
+        seated = (self.name == "auto_gather_and_fold" and "pressed" in cuffs
+                  and cloth.metrics(points=measured)["cuff_offset_mm"] <= 84)
         # Flatten a high underarm fold along -X before it can be trapped under the body.
         peak = measured[measured[:, 2].argmax()]
-        if table_z + 0.020 < peak[2] < table_z + 0.033 and peak[0] >= 0.69:
+        if not seated and table_z + 0.020 < peak[2] < table_z + 0.033 and peak[0] >= 0.69:
             x = np.clip(peak[0] - 0.012, 0.720, 0.805)
             y = np.clip(abs(peak[1] - med_y), 0.058, 0.087)
             active = int(peak[1] < med_y)
@@ -539,7 +601,7 @@ class Motion:
             measured = cloth.points()
         # If a sleeve is still bunched, tuck inward rather than stroking outward.
         peak = measured[measured[:, 2].argmax()]
-        if table_z + 0.020 < peak[2] <= table_z + 0.033 and peak[0] >= 0.69:
+        if not seated and table_z + 0.020 < peak[2] <= table_z + 0.033 and peak[0] >= 0.69:
             x = np.clip(peak[0] - 0.012, 0.720, 0.805)
             y_hi = np.clip(abs(peak[1] - med_y) + 0.008, 0.062, 0.092)
             y_lo = np.clip(y_hi - 0.020, 0.042, 0.070)
@@ -577,6 +639,10 @@ class Motion:
             yield from recover_cuffs(self, table_z)
             measured = cloth.points()
         cuffs["before_hem"] = cuff_state(cloth, measured, table_z)
+        if measured[:, 2].max() > table_z + 0.032:
+            yield "settle", self.tcp_goal.copy(), None, 0.25
+            measured = cloth.points()
+            cuffs["before_hem"] = cuff_state(cloth, measured, table_z)
         if measured[:, 2].max() > table_z + 0.032:
             raise ValueError("肩部褶皱过高，请重新展开平铺后再整叠")
         if cloth.metrics()["cuff_offset_mm"] > 112:
@@ -675,12 +741,21 @@ class Motion:
             raise ValueError("翻折后布料隆起过高，请重置衣物后重试")
         # A free edge is still moving after a short retreat. Only a raised
         # stack needs time to relax before deciding whether to press it.
-        if pts[:, 2].max() > table_z + 0.020 or np.percentile(pts[:, 2], 95) > table_z + 0.012:
-            yield "settle", self.tcp_goal.copy(), None, 0.40
-            pts = cloth.points()
-            if pts[:, 2].max() > table_z + 0.020 or np.percentile(pts[:, 2], 95) > table_z + 0.012:
-                yield "settle", self.tcp_goal.copy(), None, 0.40
-                pts = cloth.points()
+        for _ in range(3):
+            if pts[:, 2].max() <= table_z + 0.020 and np.percentile(pts[:, 2], 95) <= table_z + 0.012:
+                break
+            yield "settle", self.tcp_goal.copy(), None, 0.10
+            settled = cloth.points()
+            drift = np.linalg.norm(settled - pts, axis=1)
+            pts = settled
+            if np.percentile(drift, 95) < 0.0005:
+                break
+        if heavy:
+            from shirt_repair import press_layers
+
+            yield from press_layers(self, table_z)
+            yield from finish(self)
+            return
         # Avoid dragging both hands across a level torso to treat one
         # free lip. The edge routine can work directly on the high patch.
         top = pts[pts[:, 2].argmax()]
@@ -703,8 +778,8 @@ class Motion:
             yield from press("smooth", start, end, 0.7915, 0.034)
         pts = cloth.points()
         previous = None
-        for _ in range(2):
-            # Stop early only when both peak height and 95th-percentile flatness are comfortably inside spec.
+        for _ in range(1 if self.name == "auto_gather_and_fold" else 2):
+            # Leave residual local faults to the measured repair pass.
             p95_mm = float((np.percentile(pts[:, 2], 95) - table_z) * 1000)
             if pts[:, 2].max() <= table_z + 0.020 and p95_mm <= 12:
                 break
@@ -723,7 +798,8 @@ class Motion:
     def _relieve_sleeve_seat(self, tcp, q):
         """Back off persistent inward loading once, with both edges still held."""
         cuffs = self.fold_control.get("cuffs")
-        if (self.shirt_stage != "sleeves" or self.phase != "seat" or self.elapsed < 0.5
+        if (self.shirt_stage != "sleeves" or self.phase != "seat"
+                or self.elapsed < (0.15 if self.c.cloth.fabric["name"] == "heavy" else 0.5)
                 or self.held != {0, 1} or not cuffs or "seat_relief_mm" in cuffs):
             return
         sign = np.array([1, -1])
@@ -749,6 +825,20 @@ class Motion:
         self.tcp_goal = target
         cuffs["seat_relief_mm"] = np.round(1000 * unload, 1).tolist()
 
+    @property
+    def fast_shirt(self):
+        return self.shirt is not None and self.name in (
+            "auto_gather_and_fold", "auto_unfold_and_fold", "auto_fold_half"
+        )
+
+    @property
+    def airborne(self):
+        # Let the hem settle around the hinge during the descent. If the
+        # wrists outrun the fabric there, a standing crease gets trapped.
+        return (self.phase in ("align", "sleeves", "gather", "hem")
+                and self.tcp_goal[:, 2].min() > self.c.config["work_table"]["top_z_m"] + 0.050
+                and (self.phase != "hem" or not self.descending_hem))
+
     def _sync_release(self):
         """For a seated seam, wait for both pads to crack open before lifting."""
         return (self.tension is not None or self.shirt_stage == "sleeves"
@@ -769,6 +859,22 @@ class Motion:
                             gap = min(gap, 0.036)
                     if label in ("ready", "retreat"):
                         self.dwell = min(self.dwell, 0.15)
+                if self.fast_shirt:
+                    # Dwell begins after measured arrival. Intermediate arc
+                    # points need one feedback tick, not a stop at each point.
+                    if label in ("ready", "retreat", "approach", "repair_hover", "repair_lift"):
+                        self.dwell = min(self.dwell, 0.05)
+                    elif label in ("pinch", "pinch_soft", "lower"):
+                        self.dwell = min(self.dwell, 0.075 if label != "lower" else 0.05)
+                    elif label == "verify_flat":
+                        self.dwell = 0.125
+                    elif label in ("tuck", "smooth", "corners", "repair_press", "repair_sweep"):
+                        # Preserve explicit bottom compression holds (>= 0.15 s)
+                        # so damped thick knit relaxes before pad lift.
+                        if label in ("tuck", "corners", "repair_press") and self.dwell >= 0.15:
+                            self.dwell = min(self.dwell, 0.22)
+                        else:
+                            self.dwell = min(self.dwell, 0.05)
                 q = self.c.measured()
                 goals = {
                     i: (
@@ -814,6 +920,8 @@ class Motion:
             goals[0] = (q, 0.0, tcp)
         self.elapsed = self.settled = 0.0
         self.tcp_goal = np.stack([item[2] for item in goals.values()])
+        if self.fast_shirt and self.airborne:
+            self.dwell = min(self.dwell, 0.025)
         for i, (q, grip, _) in goals.items():
             self.c.goal[i, :6] = q
             if grip is not None:
@@ -908,7 +1016,11 @@ class Motion:
                     self.shirt_stage = "unfold"
                     yield from unfold_path(self, perception, regrasp=retry)
                     self.shirt_stage = "verify_flat"
-                    yield "verify_flat", np.asarray(c.ready_xyz), 0.07, 0.50 if name == "auto_gather_and_fold" else 0.8
+                    # Inspect from the raised withdrawal pose, then go
+                    # directly to the cuffs without a detour via home.
+                    above = name == "auto_gather_and_fold" and self.tcp_goal[:, 2].min() >= 0.85
+                    pose = self.tcp_goal.copy() if above else np.asarray(c.ready_xyz)
+                    yield "verify_flat", pose, 0.07, 0.50 if name == "auto_gather_and_fold" else 0.8
                     obs = perception.observe()
                     if retry or not obs["on_table"] or c.preparation.get("level") != "L2":
                         break
@@ -1016,7 +1128,7 @@ class Motion:
         arm_tolerance = 0.15 if self.phase in ("lower", "pinch", "pinch_soft", "release") else 0.065
         drives_arrived = np.abs(c.target[self.active] - c.goal[self.active]).max() < 0.003
         near = drives_arrived and err[:, :6].max() < arm_tolerance
-        if drives_arrived and not near and c.cloth:
+        if drives_arrived and not near and c.cloth and self.shirt is None:
             # A hand holding a hem against the table can sustain joint deflection
             # while its TCP remains at the requested contact point.
             tcp = c.ik.measured()[0][self.active]
@@ -1078,7 +1190,7 @@ class Motion:
         )
         # A zero dwell means depart as soon as the TCP arrives. Without
         # the arrival check the fast stroke used to last just one update.
-        if near and self.settled >= dwell:
+        if near and (self.settled >= dwell or (self.phase == "inspect" and self.inspection_passed)):
             if self.phase in ("pinch", "pinch_soft"):
                 pinchers = [i for i in self.active if c.goal[i, 6] - c.goal[i, 7] <= 0.023]
                 for i in pinchers:

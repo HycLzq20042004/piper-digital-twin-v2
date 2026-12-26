@@ -4,9 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>PiPER · 短袖 T 恤叠衣工作站</title>
-    <link rel="stylesheet" href="/style.css?v=bilateral-4" />
-    <script defer src="/app.js?v=unfold-5"></script>
-    <script defer src="/workbench.js?v=bilateral-15"></script>
+    <link rel="stylesheet" href="/style.css?v=bilateral-6" />
+    <script defer src="/app.js?v=unfold-7"></script>
+    <script defer src="/workbench.js?v=bilateral-20"></script>
   </head>
   <body>
     <header>
@@ -286,6 +286,14 @@
                 <option value="tshirt_flat" selected>短袖 T 恤</option>
               </select></label
             >
+            <label title="更换面料会重启仿真并重置场景"
+              >面料（切换会重启）
+              <select id="shirtMaterial">
+                <option value="standard">标准 · 1.6 mm / 43 g</option>
+                <option value="medium">中厚款 · 2.2 mm / 56 g</option>
+                <option value="heavy" selected>厚款 · 2.6 mm / 65 g</option>
+              </select></label
+            >
             <label
               >照明
               <select id="lighting">
@@ -317,6 +325,44 @@
               ><button id="restart">重启</button>
             </div>
           </fieldset>
+          <section id="fabricCompare" aria-label="面料对比">
+            <div class="line">
+              <b>面料对比</b>
+              <div class="seg" aria-label="统计范围">
+                <button id="fabricAll" class="on" aria-pressed="true">本页记录</button>
+                <button id="fabricPaired" aria-pressed="false">相同种子</button>
+              </div>
+            </div>
+            <table>
+              <thead><tr><th>面料</th><th>通过</th><th>成功率</th><th>P95</th><th>最高点</th></tr></thead>
+              <tbody id="fabricRows"></tbody>
+            </table>
+            <p id="fabricNote"></p>
+            <small>取判定时的高度中位数，单位 mm。平整要求 P95 ≤ 12、最高点 ≤ 20。</small>
+            <details>
+              <summary>厚款实测 · 2.6 mm · 2026-12-21</summary>
+              <table aria-label="厚款两批新种子测试，时间单位秒，高度和回弹单位毫米">
+                <thead><tr><th>策略</th><th>通过</th><th>用时 s</th><th>P95</th><th>回弹</th></tr></thead>
+                <tbody>
+                  <tr><th>默认</th><td>4/10</td><td>52.9</td><td>12.15</td><td>6.53</td></tr>
+                  <tr><th>分段卸压</th><td>3/10</td><td>58.45</td><td>12.95</td><td>5.18</td></tr>
+                </tbody>
+              </table>
+              <small>两版各测 10 个不同种子，均未达到 90%。用时取进入最终检查的轮次中位数。回弹含垂直落稳，仍需改善。分段卸压仅作实验对照。</small>
+            </details>
+            <details>
+              <summary>查看 2026-12-21 优化前面料对照</summary>
+              <table aria-label="三款面料在同一批种子上的历史表现">
+                <thead><tr><th>面料</th><th>随机</th><th>合计</th><th>P95</th><th>最高点</th></tr></thead>
+                <tbody>
+                  <tr><th>标准</th><td>0/4</td><td>0/8</td><td>16.52</td><td>27.84</td></tr>
+                  <tr><th>中厚款</th><td>0/4</td><td>1/8</td><td>14.32</td><td>22.71</td></tr>
+                  <tr><th>厚款</th><td>1/4</td><td>2/8</td><td>12.42</td><td>20.26</td></tr>
+                </tbody>
+              </table>
+              <small>合计含 4 个新随机种子和 4 个标准款曾失败的种子。高度为全部 8 轮结束至少 180 步后的中位数（mm）。</small>
+            </details>
+          </section>
           <fieldset>
             <legend>双臂手操录制</legend>
             <div class="line">

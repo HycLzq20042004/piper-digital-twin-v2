@@ -263,6 +263,7 @@ async function launch(gui, restart = false) {
     auto_collect: $("collect").checked,
     task_preset: $("task").value,
     cloth_asset: $("garment").value,
+    shirt_material: $("shirtMaterial").value,
     visual_preset: $("lighting").value,
     headless: !gui,
     accept_replay: $("accept").checked,
@@ -298,7 +299,8 @@ function update(data) {
   $("welcome").textContent = starting
     ? "正在自动启动后台仿真"
     : "进入仿真工位";
-  if (starting && !bootAt) bootAt = Date.now();
+  if (!starting) bootAt = 0;
+  else if (!bootAt) bootAt = Date.now();
   const log = data.logs?.at(-1)?.text || "";
   $("boot").textContent = starting
     ? "短袖 T 恤工位加载中 · 已等待 " +
@@ -404,7 +406,7 @@ for (const img of all("img"))
       if (!raw) return;
       const url = new URL(img.src || raw, location.href);
       url.searchParams.set("retry", String(Date.now()));
-      img.src = url.href;
+      img.src = url.origin === location.origin ? url.pathname + url.search : url.href;
     }, 1200);
 function connect() {
   const ws = new WebSocket("ws://" + location.host + "/ws/telemetry");

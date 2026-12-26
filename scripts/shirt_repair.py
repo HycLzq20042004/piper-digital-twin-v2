@@ -102,7 +102,8 @@ def ridge_stroke(points, cy):
 
 def plan_stroke(p, cloth, m, previous):
     """Mirror the working hand about the garment, including flipped shirts."""
-    if not m["on_table"] or not m["checks"]["outline"] or m["peak_mm"] > 37 or _good(m):
+    heavy = cloth.fabric["name"] == "heavy"
+    if not m["on_table"] or not m["checks"]["outline"] or m["peak_mm"] > (42 if heavy else 37) or _good(m):
         return None
     cy = float(np.median(p[:, 1]))
     centre_x = float(np.median(p[:, 0]))
@@ -150,20 +151,37 @@ def plan_stroke(p, cloth, m, previous):
     elif kind == "unroll":
         offset, travel, depth = [-0.013, -0.007 * sign], [0.005, 0.010 * sign], 0.035
     else:
-        # Short inward press. Avoid pulling a trailing side farther back.
+        # Short press. On heavy fabric, sweeping backward (-X) bunches the
+        # folded top layer into a taller ridge unless that side is clearly leading.
         ahead = hem[side, 0] - hem[1 - side, 0]
-        dx = -0.006 if ahead >= -0.003 else 0.0
-        if peak[0] <= centre_x:
-            dx = 0.003
-        offset, travel, depth = [-0.010, 0.001 * sign], [dx, -0.004 * sign], 0.033
+        if heavy:
+            dx = -0.004 if ahead > 0.006 else (0.004 if ahead < -0.003 else 0.0)
+            if peak[0] <= centre_x:
+                dx = max(dx, 0.003)
+            offset, travel, depth = [-0.010, 0.001 * sign], [dx, 0.0], 0.033
+        else:
+            dx = -0.006 if ahead >= -0.003 else 0.0
+            if peak[0] <= centre_x:
+                dx = 0.003
+            offset, travel, depth = [-0.010, 0.001 * sign], [dx, -0.004 * sign], 0.033
+        if (heavy and peak[0] < centre_x - 0.035
+                and m["peak_mm"] > 20 and m["skew_mm"] < 10):
+            # Seat a closed-end hinge bubble vertically without pushing it
+            # backward into the crease (which shrinks area and rebounds).
+            offset, travel, depth = [-0.006, 0.002 * sign], [0.003, 0.0], 0.033
 
     xy = target[:2] + offset
     xy[0] = np.clip(xy[0], 0.630, 0.839)
-    xy[1] = cy + sign * np.clip(sign * (xy[1] - cy), 0.048, 0.128)
+    central_press = heavy and kind == "press" and abs(target[1] - cy) < 0.048
+    min_y = 0.0 if central_press else 0.048
+    xy[1] = cy + sign * np.clip(sign * (xy[1] - cy), min_y, 0.128)
     # The other wrist follows the move but stays clear of a flat panel.
     pair = np.array([xy, xy])
-    pair[1 - side, 1] = cy - sign * 0.074
-    if np.min(np.abs(pair[:, 1])) < 0.022 or pair[0, 1] <= 0 or pair[1, 1] >= 0:
+    pair[1 - side, 1] = cy - sign * (0.120 if central_press else 0.074)
+    if central_press:
+        if pair[0, 1] - pair[1, 1] < 0.090:
+            return None
+    elif np.min(np.abs(pair[:, 1])) < 0.022 or pair[0, 1] <= 0 or pair[1, 1] >= 0:
         return None
     return Stroke(kind, side, pair, np.asarray(travel), depth)
 
@@ -176,6 +194,8 @@ def _stroke(motion, plan, before, table):
     support = 0.045 if plan.kind == "unroll" else 0.049
     if plan.kind == "ridge":
         support = 0.074
+    elif abs(plan.start[active, 1] - np.median(cloth.points()[:, 1])) < 0.048:
+        support = 0.095
 
     def pose(z):
         xyz = np.column_stack((xy, [table + z, table + z]))
@@ -199,17 +219,23 @@ def _stroke(motion, plan, before, table):
         if plan.kind == "ridge":
             p95 = (np.percentile(pts[:, 2], 95) - table) * 1000
             return skew > best + 2.0 or p95 > before["p95_mm"] + 1.0 or p95 < 11.4
-        return skew > min(15, before["skew_mm"] + 3.0)
+        return skew > min(13.2, max(8.5, before["skew_mm"] + 3.0))
 
     # If only a shallow band exceeds the percentile limit, rubbing
     # the highest point sideways can buckle the entire top layer.
-    light = plan.kind == "press" and before["peak_mm"] <= 21 and before["p95_mm"] <= 13.5
-    # Close in free space. These moves never call pinch() or create an
-    # attachment, even when one of the closed pads is touching the fabric.
+    heavy = cloth.fabric["name"] == "heavy"
+    light = plan.kind == "press" and (
+        (before["peak_mm"] <= 22 if heavy else before["peak_mm"] <= 21 and before["p95_mm"] <= 13.5)
+    )
+    press_z = (0.034 if heavy else 0.036) if light else plan.height
+    # Close in free space. On heavy fabric (contact_offset 3.3 mm per side),
+    # a 6 mm jaw gap pinches fabric between the tips during lift; use wide-open
+    # pads for vertical light presses and flush-closed (0 mm) pads otherwise.
+    gap = (0.036 if light else 0.0) if heavy else 0.006
     best = before["skew_mm"]
-    yield "repair_hover", pose(0.112), 0.006, 0.12
+    yield "repair_hover", pose(0.112), gap, 0.12
     aborted = False
-    for height in (0.067, 0.051, 0.044, 0.038, 0.036 if light else plan.height):
+    for height in (0.067, 0.051, 0.044, 0.038, press_z):
         if limit_reached():
             aborted = True
             break
@@ -222,9 +248,126 @@ def _stroke(motion, plan, before, table):
             xy[active] = plan.start[active] + fraction * plan.travel
             yield "repair_sweep", pose(plan.height), None, 0.075
     if not aborted and not limit_reached():
-        yield "repair_press", pose(0.036 if light else plan.height), None, 0.30 if plan.kind == "press" else 0.20
+        yield "repair_press", pose(press_z), None, 0.30 if plan.kind == "press" else 0.20
+    if cloth.fabric["name"] == "heavy":
+        yield "repair_lift", pose(0.048), None, 0.05
     yield "repair_lift", pose(0.101), None, 0.12
     return aborted
+
+
+def press_layers(motion, table):
+    """Seat a thick stack from the hinge towards the open edge, both wrists in phase."""
+    cloth = motion.c.cloth
+    log = motion.fold_control["compression"] = []
+    p, m = _measure(cloth, table)
+    sign = np.array([1., -1.])
+    for stage in ("hinge", "hinge", "panel"):
+        if m["checks"]["flat"] or not m["on_table"]:
+            break
+        if stage == "hinge" and log and log[-1]["band"] == "hinge" and log[-1]["before_mm"] - log[-1]["after_mm"] < 0.8:
+            continue
+        mid = float(np.median(p[:, 1]))
+        lo, hi = np.percentile(p[:, 0], [2, 98])
+        # Estimate the actual crease in table space after the panel slid.
+        band = p[:, 0] <= lo + 0.052
+        if stage == "panel":
+            band = ~band
+        high = p[band & (p[:, 2] > table + 0.012)]
+        if not len(high) or (len(high) < 6 and high[:, 2].max() < table + 0.018):
+            continue
+        # Track opposing ridges independently. The open pads span a broad
+        # ridge, while a low side should remain clear of the surface.
+        xy = np.zeros((2, 2))
+        depth = np.full(2, 0.070)
+        for i, direction in enumerate(sign):
+            region = high[(high[:, 1] - mid) * direction >= -0.012]
+            if not len(region):
+                xy[i] = np.median(p[:, 0]), mid + direction * 0.084
+                continue
+            target = region[region[:, 2] >= region[:, 2].max() - 0.005]
+            x, y = np.median(target[:, :2], axis=0)
+            x_lo = max(lo - 0.005, 0.630)
+            x_hi = max(x_lo, min(hi - 0.022, 0.834))
+            xy[i, 0] = np.clip(x - 0.012, x_lo, x_hi)
+            xy[i, 1] = mid + direction * np.clip(abs(y - mid), 0.052, 0.087)
+            base_depth = 0.032 if stage == "hinge" else 0.033
+            depth[i] = base_depth if abs(y - mid) > 0.035 else base_depth + 0.001
+        if (sign * xy[:, 1]).min() < 0.025:
+            break
+        initial = _hem(p, cloth)
+        init_skew = abs(initial[0, 0] - initial[1, 0])
+
+        def pose(height, xy=xy, depth=depth):
+            return np.column_stack((xy, table + np.maximum(height, depth)))
+
+        yield "approach", pose(0.102), 0.036, 0.05
+        steps = (0.052, 0.042, 0.037, 0.034, 0.032) if stage == "hinge" else (0.052, 0.042, 0.037, 0.034, 0.033)
+        for dz in steps:
+            hold = 0.20 if dz == steps[-1] else 0.05
+            yield "corners", pose(dz), None, hold
+            current = _hem(cloth.points(), cloth)
+            cur_skew = abs(current[0, 0] - current[1, 0])
+            if cur_skew > max(0.011, init_skew + 0.0025) or np.linalg.norm(current - initial, axis=1).max() > 0.006:
+                break
+        # Bleed off pad load before the joint-limited retreat, so that
+        # horizontal following error cannot lift an edge along with the pad.
+        if dz < 0.045:
+            yield "retreat", pose(0.045), None, 0.05
+        yield "retreat", pose(0.065), None, 0.05
+        yield "retreat", pose(0.101), None, 0.05
+        p, after = _measure(cloth, table)
+        log.append({"band": stage, "before_mm": round(m["p95_mm"], 2), "after_mm": round(after["p95_mm"], 2)})
+        worsened = after["skew_mm"] > max(m["skew_mm"] + 2, 13) or after["p95_mm"] > m["p95_mm"] + 1
+        m = after
+        if worsened:
+            break
+
+    # Bilateral compression keeps both wrists >= 52 mm from midline to avoid
+    # wrist-to-wrist contact. Press a central hinge bubble only when the actual
+    # peak sits inside that central strip, parking the opposite wrist well clear.
+    if not m["checks"]["flat"] and m["on_table"]:
+        mid = float(np.median(p[:, 1]))
+        lo, hi = np.percentile(p[:, 0], [2, 98])
+        pk = p[p[:, 2].argmax()]
+        center_high = p[(np.abs(p[:, 1] - mid) < 0.042) & (p[:, 2] > table + 0.016)]
+        if abs(pk[1] - mid) < 0.035 and len(center_high) >= 4:
+            target = center_high[center_high[:, 2] >= center_high[:, 2].max() - 0.004]
+            cx, cy_t = np.median(target[:, :2], axis=0)
+            arm_i = 0 if cy_t >= mid else 1
+            dir_s = 1 - 2 * arm_i
+            bearing = np.array([cx, cy_t]) - motion.c.ik.bases[arm_i][:2, 3]
+            point = np.array([cx, cy_t]) - 0.014 * bearing / max(np.linalg.norm(bearing), 1e-6)
+            x_lo = max(lo - 0.005, 0.630)
+            x_hi = max(x_lo, min(hi - 0.022, 0.834))
+            px = float(np.clip(point[0], x_lo, x_hi))
+            py = float(np.clip(point[1], mid - 0.065, mid + 0.065))
+            xy = np.array([[px, py], [px, py]], dtype=float)
+            xy[1 - arm_i, 1] = mid - dir_s * 0.135
+            if xy[0, 1] - xy[1, 1] >= 0.095:
+                initial = _hem(p, cloth)
+                init_skew = abs(initial[0, 0] - initial[1, 0])
+
+                def cpose(height, xy=xy, arm_i=arm_i):
+                    xyz = np.column_stack((xy, [table + 0.115, table + 0.115]))
+                    xyz[arm_i, 2] = table + height
+                    return xyz
+
+                yield "approach", cpose(0.105), {arm_i: 0.0, 1 - arm_i: 0.07}, 0.05
+                csteps = (0.056, 0.044, 0.037, 0.033)
+                for dz in csteps:
+                    hold = 0.25 if dz == csteps[-1] else 0.05
+                    yield "corners", cpose(dz), None, hold
+                    current = _hem(cloth.points(), cloth)
+                    cur_skew = abs(current[0, 0] - current[1, 0])
+                    if cur_skew > max(0.011, init_skew + 0.003) or np.linalg.norm(current - initial, axis=1).max() > 0.007:
+                        break
+                if dz < 0.042:
+                    yield "retreat", cpose(0.042), None, 0.05
+                if dz < 0.058:
+                    yield "retreat", cpose(0.058), None, 0.05
+                yield "retreat", cpose(0.105), None, 0.05
+                p, after = _measure(cloth, table)
+                log.append({"band": "center", "before_mm": round(m["p95_mm"], 2), "after_mm": round(after["p95_mm"], 2)})
 
 
 def finish(motion):
@@ -232,8 +375,10 @@ def finish(motion):
     c = motion.c
     table = c.config["work_table"]["top_z_m"]
     ready = np.asarray(c.ready_xyz)
+    heavy = c.cloth.fabric["name"] == "heavy"
+    limit = MAX_PASSES
     passes = []
-    state = {"passes": passes, "initial": None, "final": None, "limit": MAX_PASSES,
+    state = {"passes": passes, "initial": None, "final": None, "limit": limit,
              "seat_spread_mm": motion.seat_spread_mm}
     motion.repair = state
     # Keep the current clearance on an obvious miss. Opening all the
@@ -243,16 +388,21 @@ def finish(motion):
     opening = 0.07 if _good(snapshot) else None
     # A clear stack can enter the full inspection as soon as both
     # grippers are open. Keep the relaxation interval for a marginal stack.
-    yield "check_edges", ready, opening, 0.10 if opening else 0.65
-    for attempt in range(MAX_PASSES + 1):
+    def clearance():
+        if heavy and motion.tcp_goal[:, 2].min() >= table + 0.095:
+            return motion.tcp_goal.copy()
+        return ready
+
+    yield "check_edges", ready if opening else clearance(), opening, 0.05 if opening else 0.25
+    for attempt in range(limit + 1):
         p, m = _measure(c.cloth, table)
         # Near a threshold, let the unsupported cloth relax first. This
         # avoids a full close / open cycle for a transient failed sample.
         if (14 < m["skew_mm"] <= 15.5 or 20 < m["peak_mm"] <= 21 or 90 < m["cuff_mm"] <= 91
                 or (m["peak_mm"] <= 20 and 12 < m["p95_mm"] <= 12.5)):
-            yield "check_edges", ready, None, 0.75
+            yield "check_edges", clearance(), None, 0.30
             p, m = _measure(c.cloth, table)
-        if _good(m) or attempt == MAX_PASSES:
+        if _good(m) or attempt == limit:
             motion.shirt_stage = "inspect"
             motion.inspection_passed = False
             yield "inspect", ready, 0.07, 1.55
@@ -266,7 +416,7 @@ def finish(motion):
         else:
             state["initial"] = m
         state["final"] = m
-        if _good(m) or attempt == MAX_PASSES:
+        if _good(m) or attempt == limit:
             return
         plan = plan_stroke(p, c.cloth, m, passes)
         if plan is None:
@@ -296,7 +446,8 @@ def finish(motion):
         passes[-1] = {**entry, "early_lift": stopped}
         # Keep both hands closed while clear between attempts. Open them
         # fully for inspection. Never test success with the pads still down.
-        yield "repair_check", ready, None, 0.85
+        yield "repair_check", clearance(), None, 0.15 if heavy else 0.30
     motion.shirt_stage = "inspect"
+    motion.inspection_passed = False
     yield "inspect", ready, 0.07, 1.55
     _, state["final"] = _measure(c.cloth, table)

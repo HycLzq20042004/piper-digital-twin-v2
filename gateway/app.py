@@ -24,6 +24,7 @@ AUTO_START_OPTIONS = {
     "auto_collect": False,
     "task_preset": "cloth_folding",
     "cloth_asset": "tshirt_flat",
+    "shirt_material": "heavy",
     "visual_preset": "studio_clean",
 }
 
@@ -57,6 +58,7 @@ class Options(BaseModel):
     auto_collect: bool = True
     task_preset: Literal["rigid_pick_place", "cloth_folding"] | None = None
     cloth_asset: Literal["towel_rect", "tshirt_flat"] | None = None
+    shirt_material: Literal["standard", "medium", "heavy"] = "heavy"
     visual_preset: Literal["studio_clean", "warm_home", "bright_lab"] | None = None
     headless: bool = True
     accept_replay: bool = False

@@ -52,6 +52,7 @@ def unfold_path(motion, perception, *, regrasp=False):
     ready_xyz = np.asarray(motion.c.ready_xyz, dtype=float)
     cloth = motion.c.cloth
     init = cloth.initial
+    gathered = motion.name == "auto_gather_and_fold"
 
     def move_both(label, xy, z, width=None, dwell=0.075):
         return label, np.column_stack((xy, np.broadcast_to(z, (2,)))), width, dwell
@@ -62,7 +63,8 @@ def unfold_path(motion, perception, *, regrasp=False):
         yield move_both("retreat", xy, seat_z + 0.016, 0.010, 0.06)
         yield move_both("retreat", xy, table_z + 0.060, 0.032, 0.08)
         yield move_both("retreat", xy, 0.88, 0.07, 0.14)
-        yield "ready", ready_xyz, 0.07, 0.25
+        if not gathered:
+            yield "ready", ready_xyz, 0.07, 0.25
 
     def move_one(label, arm_idx, xy, z, width=None, dwell=0.075):
         pts = ready_xyz.copy()
@@ -116,8 +118,16 @@ def unfold_path(motion, perception, *, regrasp=False):
 
     def is_ready(obs):
         sf = shoulder_frame()
-        m = cloth.metrics()
+        m = cloth.metrics(points=sf["pts"])
         cx, cy = obs["center_xy"]
+        # Do not tug a square, graspable panel just to reach ideal pattern
+        # length. Still reject a curled hem or a hidden cuff before folding.
+        if (gathered and obs["canonical"] and obs["area_ratio"] >= 0.91
+                and obs["peak_mm"] <= 19.5 and abs(obs["yaw_deg"]) <= 7
+                and m["hem_skew_mm"] <= 10 and sf["hem_span"] >= 0.175
+                and min(sf["cl_off"], sf["cr_off"]) >= 0.15
+                and not any(rolled_corners(cloth, sf["pts"], table_z))):
+            return True
         # A straight, already spread panel can have a corner a few mm
         # short. A further pinch in that case can reintroduce wrinkles.
         if (obs["canonical"] and obs["area_ratio"] >= 0.97 and obs["peak_mm"] <= 12
@@ -338,7 +348,6 @@ def unfold_path(motion, perception, *, regrasp=False):
 
     def bimanual_hem_square(use_corners=True, recover=False, recenter=False):
         """Lift a bunched hem into a low arc, or square a nearly flat hem."""
-        obs_now = perception.observe()
         sf = shoulder_frame()
         pts = sf["pts"]
         if use_corners:
@@ -347,6 +356,7 @@ def unfold_path(motion, perception, *, regrasp=False):
             p0[2] = max(float(p0[2]), table_z + 0.001)
             p1[2] = max(float(p1[2]), table_z + 0.001)
         else:
+            obs_now = perception.observe(points=pts)
             (p0, v0, _), (p1, v1, _) = _assign_arms_by_y(
                 obs_now["landmarks"]["hem_left"], obs_now["landmarks"]["hem_right"]
             )
@@ -452,9 +462,16 @@ def unfold_path(motion, perception, *, regrasp=False):
             target = np.zeros((2, 3))
             # Leave enough travel to roll a full-length panel toward the
             # far edge, including the wrist offset and the final tension draw.
-            station = np.clip(sf["sh_x"] - 0.314, 0.522, 0.535)
+            # Tension the free corners during this draw, while both
+            # grips are still loaded. Keep the seam inside the table.
+            station = (np.clip(sf["sh_x"] - 0.319, 0.518, 0.535) if gathered
+                       else np.clip(sf["sh_x"] - 0.314, 0.522, 0.535))
+            if gathered and cloth.fabric["name"] == "heavy":
+                # Leave room for the trailing corner to recoil and the
+                # following levelling pass to move the edge towards -X.
+                station = max(station, 0.524)
             target[:, 0] = station + np.clip(init[anchors, 0] - 0.524, 0.0, 0.017)
-            target[:, 1] = cy_sh + np.array([1, -1]) * (np.abs(init[anchors, 1]) + 0.003)
+            target[:, 1] = cy_sh + np.array([1, -1]) * (np.abs(init[anchors, 1]) + (0.006 if gathered else 0.003))
             target[:, 2] = table_z + 0.006
             shift = cloth.points()[anchors] - np.column_stack((start_xy, cz))
             end_xy = target[:, :2] - np.clip(shift[:, :2], -0.014, 0.014)
@@ -633,7 +650,9 @@ def unfold_path(motion, perception, *, regrasp=False):
         yield move_one("retreat", side, end, table_z + 0.085, dwell=0.08)
         yield "ready", ready_xyz, 0.07, 0.30
 
-    yield "ready", ready_xyz, 0.07, 0.25
+    # The gather already ends above the cloth with the pads open.
+    if not gathered:
+        yield "ready", ready_xyz, 0.07, 0.25
     obs = perception.observe()
     if (obs["area_ratio"] >= 0.94 and obs["canonical"]) or (is_ready(obs) and not regrasp):
         return
@@ -659,7 +678,17 @@ def unfold_path(motion, perception, *, regrasp=False):
             lip = float(lower[:, 2].max() - table_z)
             rolled = rolled_corners(cloth, sf["pts"], table_z)
             short = lip >= 0.010 and obs["area_ratio"] < 0.976 and sf["hem_span"] < 0.210
-            if is_ready(obs) and (short or any(rolled)):
+            ready_to_fold = is_ready(obs)
+            # Tiny folded tips are already handled by the local hem
+            # pickup. Do not regrasp a flat, full-length panel for them.
+            if (obs["canonical"] and obs["area_ratio"] >= 0.969 and obs["peak_mm"] <= 10
+                    and cloth.metrics(points=sf["pts"])["hem_skew_mm"] <= 6):
+                return
+            if ready_to_fold and not any(rolled) and (
+                    obs["peak_mm"] <= 16 or (not short and obs["peak_mm"] <= 19
+                                             and obs["area_ratio"] >= 0.94)):
+                return
+            if ready_to_fold and (short or any(rolled)):
                 motion.fold_control["corner_draw"] = {"before_mm": round(lip * 1000, 1), "rolled": rolled}
                 yield from bimanual_hem_square()
                 obs = perception.observe()
@@ -680,6 +709,8 @@ def unfold_path(motion, perception, *, regrasp=False):
                 yield from spread_upper(obs, shoulders=True)
                 obs = perception.observe()
                 motion.fold_control["shoulder_draw"]["after_mm"] = obs["peak_mm"]
+                if is_ready(obs):
+                    return
         if is_ready(obs):
             return
 
@@ -789,7 +820,7 @@ def unfold_path(motion, perception, *, regrasp=False):
         )
 
     # Stage 4: Second opposing-end diagonal touch-up ONLY on whichever side is still short (< 300 mm).
-    for side, length in (() if symmetric else (("right", "tr"), ("left", "tl"))):
+    for side, length in (() if symmetric or gathered else (("right", "tr"), ("left", "tl"))):
         if ready_after_pull():
             return
         if shoulder_frame()[length] < 0.300:
@@ -810,12 +841,12 @@ def unfold_path(motion, perception, *, regrasp=False):
         yield from spread_upper(obs)
 
     # Stage 6: Final hem unroll & square (up to 2 passes if a folded bottom hem lip or short torso remains).
-    for hem_pass in range(2):
-        if is_ready(perception.observe()):
-            return
+    for hem_pass in range(1 if gathered else 2):
         obs = perception.observe()
+        if is_ready(obs):
+            return
         sf = shoulder_frame()
-        m = cloth.metrics()
+        m = cloth.metrics(points=sf["pts"])
         pts_min_x = float(np.percentile(sf["pts"][:, 0], 2))
         lip_folded = (
             float(sf["pts"][sf["cid_l"], 0]) > pts_min_x + 0.007
@@ -832,7 +863,7 @@ def unfold_path(motion, perception, *, regrasp=False):
             break
         yield from bimanual_hem_square(use_corners=True)
 
-    for _ in range(4):
+    for _ in range(2 if gathered else 4):
         obs = perception.observe()
         # On a spread and square shirt a horizontal stroke can turn a
         # settled edge back under the torso. Leave it for the sleeve pass.
@@ -848,4 +879,5 @@ def unfold_path(motion, perception, *, regrasp=False):
             break
 
     motion.pinch_hints.clear()
-    yield "ready", ready_xyz, 0.07, 0.40
+    if not gathered:
+        yield "ready", ready_xyz, 0.07, 0.40

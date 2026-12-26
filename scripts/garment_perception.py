@@ -90,7 +90,7 @@ class SimTeacherPerception(GarmentPerception):
     def observe(self, points=None, metrics=None):
         cloth = self.cloth
         p = cloth.points() if points is None else points
-        m = cloth.metrics() if metrics is None else metrics
+        m = cloth.metrics(points=p) if metrics is None else metrics
 
         # Compute area-weighted mean triangle normal Z across the torso to detect upside-down flips.
         tris = p[cloth.faces]
@@ -263,8 +263,11 @@ class RgbdVisionPerception(GarmentPerception):
         hem_r = np.array([*(center_xy - 0.14 * major - 0.09 * minor), self.table_z + 0.004])
         cuff_l = np.array([*(center_xy + 0.09 * major + 0.17 * minor), self.table_z + 0.004])
         cuff_r = np.array([*(center_xy + 0.09 * major - 0.17 * minor), self.table_z + 0.004])
+        side_l = np.array([*(center_xy + 0.09 * minor), self.table_z + 0.004])
+        side_r = np.array([*(center_xy - 0.09 * minor), self.table_z + 0.004])
         on_table = bool(0.50 <= center_xy[0] <= 1.15 and abs(center_xy[1]) <= 0.50)
-        canonical = bool(on_table and all(_flat_checks(area_ratio, yaw_rad, peak_mm, [], center_xy).values()))
+        flat_checks = _flat_checks(area_ratio, yaw_rad, peak_mm, [], center_xy)
+        canonical = bool(on_table and all(flat_checks.values()))
         return {
             "source": self.source,
             "area_ratio": area_ratio,
@@ -278,6 +281,8 @@ class RgbdVisionPerception(GarmentPerception):
             "peak_xyz": peak_xyz.tolist(),
             "peak_vertex": None,
             "canonical": canonical,
+            "flat_checks": flat_checks,
+            "edge_clearance_mm": round(float(pts[:, 0].min() - 0.5) * 1000, 2),
             "shoulders_exposed": True,
             "shoulder_span_m": float(np.linalg.norm(sh_l[:2] - sh_r[:2])),
             "cuff_inward_sides": [],
@@ -292,5 +297,7 @@ class RgbdVisionPerception(GarmentPerception):
                 "top_cuff_left": {"xyz": (cuff_l + np.array([0.02, 0.0, 0.0])).tolist(), "vertex": None},
                 "top_cuff_right": {"xyz": (cuff_r + np.array([0.02, 0.0, 0.0])).tolist(), "vertex": None},
                 "collar": {"xyz": np.array([*(center_xy + 0.12 * major), self.table_z + 0.004]).tolist(), "vertex": None},
+                "side_left": {"xyz": side_l.tolist(), "vertex": None},
+                "side_right": {"xyz": side_r.tolist(), "vertex": None},
             },
         }

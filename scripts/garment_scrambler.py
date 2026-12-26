@@ -177,8 +177,18 @@ def gather_path(motion, seed):
         z = 0.021 + 0.048 * blend + 0.082 * np.sin(np.pi * u)
         yield "gather", pose(contact, z), None, 0.045
     yield "release", pose(end, 0.085), 0.024, 0.12
-    yield "retreat", pose(end, 0.165), 0.05, 0.15
-    yield "settle", ready, 0.07, 0.85
+    # Stay clear above the pile instead of crossing to the lateral
+    # ready pose and immediately coming back to the same pair of edges.
+    hover = pose(end, 0.165)
+    yield "retreat", hover, 0.05, 0.15
+    yield "settle", hover, 0.036, 0.10
+    before = garment.points()
+    for _ in range(5):
+        yield "settle", hover, None, 0.10
+        after = garment.points()
+        if np.percentile(np.linalg.norm(after - before, axis=1), 95) < 0.0015:
+            break
+        before = after
     obs = c.perception.observe()
     if not obs["on_table"] or obs["area_ratio"] > 0.83:
         raise ValueError("双臂未能将衣物收拢在桌面，请检查抓点")

@@ -1,4 +1,73 @@
 "use strict";
+const fabricLabels = { standard: "标准", medium: "中厚款", heavy: "厚款" };
+// A Kit restart is required to change fabric. Keep the latest measurements
+// in this tab, across simulation processes, without writing any training data.
+const fabricTrials = new Map(Object.keys(fabricLabels).map(name => [name, new Map()]));
+let pairedFabrics = false;
+let activeFabric;
+let lastFabricUpdate;
+
+function renderFabrics() {
+  const groups = [...fabricTrials.values()];
+  const seeds = new Set([...groups[0].keys()].filter(seed => groups.every(group => group.has(seed))));
+  const median = (trials, field) => {
+    const values = trials.map(row => row[field]).filter(Number.isFinite).sort((a, b) => a - b);
+    const i = Math.floor(values.length / 2);
+    return values.length ? num(values.length % 2 ? values[i] : (values[i - 1] + values[i]) / 2, 2) : "—";
+  };
+  $("fabricRows").replaceChildren(...[...fabricTrials].map(([name, group]) => {
+    const trials = [...group.values()].filter(row => !pairedFabrics || seeds.has(row.seed));
+    const total = trials.length;
+    const passed = trials.filter(row => row.passed).length;
+    const row = document.createElement("tr");
+    row.setAttribute("aria-current", String(activeFabric === name));
+    const cells = [fabricLabels[name], total ? `${passed}/${total}` : "—",
+      total ? num(100 * passed / total, 1) + "%" : "—", median(trials, "p95"), median(trials, "peak")];
+    cells.forEach((text, i) => {
+      const cell = document.createElement(i ? "td" : "th");
+      cell.textContent = text;
+      row.append(cell);
+    });
+    return row;
+  }));
+  $("fabricNote").textContent = pairedFabrics
+    ? (seeds.size ? "三款均完成的种子共 " + seeds.size + " 个，每个种子取最近一轮。" : "用相同种子在三款面料上分别完成“双臂揉团并整叠”即可对比。")
+    : "各款最近 20 个种子，每个取最后一轮完整揉团任务。切换面料保留本页统计。";
+}
+
+function trackFabric(s) {
+  const name = s.fabric?.name;
+  const group = fabricTrials.get(name);
+  const history = s.fold_history || [];
+  const last = history.at(-1);
+  const key = [s.pid, name, last?.finish_step, last?.post_check].join("/");
+  if (key === lastFabricUpdate) return;
+  lastFabricUpdate = key;
+  activeFabric = name;
+  if (group) {
+    for (const row of history) {
+      if (row.macro !== "auto_gather_and_fold" || row.level !== "ARM" || row.seed == null ||
+          row.post_check === "pending" || row.post_check === "interrupted") continue;
+      group.delete(row.seed);
+      group.set(row.seed, {seed: row.seed, passed: row.passed && row.post_check === "confirmed",
+        p95: row.p95_mm, peak: row.peak_mm});
+      if (group.size > 20) group.delete(group.keys().next().value);
+    }
+  }
+  renderFabrics();
+}
+
+for (const id of ["fabricAll", "fabricPaired"]) {
+  $(id).onclick = () => {
+    pairedFabrics = id === "fabricPaired";
+    for (const button of [$("fabricAll"), $("fabricPaired")]) {
+      button.classList.toggle("on", button.id === id);
+      button.setAttribute("aria-pressed", String(button.id === id));
+    }
+    renderFabrics();
+  };
+}
+renderFabrics();
 let gesture = "hover";
 let episodeId,
   episodeSeen = false,
@@ -95,6 +164,20 @@ const repairNames = {
 };
 let renderedTrials = "";
 
+function releaseSummary(data) {
+  const [left, right] = data.relief_mm || [];
+  const lift = data.float_mm > 0 ? [`松层抬升 ${num(data.float_mm, 1)} mm`] : [];
+  const relief = Number.isFinite(left) && Number.isFinite(right)
+    ? [`卸力回退 左 ${num(left, 1)} / 右 ${num(right, 1)} mm`] : [];
+  const presses = (data.compression || []).map(step => {
+    const label = step.band === "hinge" ? "折线" : step.band === "center" ? "中线" : "衣身";
+    return `${label}压实 P95 ${num(step.before_mm, 1)} → ${num(step.after_mm, 1)} mm`;
+  });
+  const slip = Number.isFinite(data.slip_mm) && Number.isFinite(data.vertical_mm)
+    ? [`水平位移 ${num(data.slip_mm, 1)} / 垂直位移 ${num(data.vertical_mm, 1)} mm`] : [];
+  return [...lift, ...relief, ...slip, ...presses].join(" · ");
+}
+
 function foldResult(row) {
   if (row.post_check === "pending") return "撤手复查中";
   if (row.post_check === "drift") return "复查未通过";
@@ -123,7 +206,8 @@ function showRepair(s, history) {
     const recoil = Number.isFinite(feedback.recoil_mm) ? ` · 回弹 ${num(feedback.recoil_mm, 1)} mm` : "";
     const guide = s.shirt_stage === "hem" && Number.isFinite(feedback.arc_height_mm)
       ? ` · 弧高 ${num(feedback.arc_height_mm, 1)} mm` : "";
-    const text = `${labels[sample.phase] || "翻折"} · 纵向应变 左 ${num(l, 1)}% / 右 ${num(r, 1)}%${guide}${recoil}`;
+    const text = [`${labels[sample.phase] || "翻折"} · 纵向应变 左 ${num(l, 1)}% / 右 ${num(r, 1)}%${guide}${recoil}`,
+      releaseSummary(feedback)].filter(Boolean).join(" · ");
     if (tension.textContent !== text) tension.textContent = text;
   }
   const box = $("repairStatus");
@@ -158,12 +242,17 @@ function showRepair(s, history) {
   if (!trials.length) return;
   const passed = trials.filter(row => row.passed);
   const fixed = passed.filter(row => row.repair_count > 0);
-  const times = trials.map(row => row.elapsed_s).filter(Number.isFinite).sort((a, b) => a - b);
-  const mid = Math.floor(times.length / 2);
-  const median = times.length % 2 ? times[mid] : (times[mid - 1] + times[mid]) / 2;
-  const duration = times.length ? ` · 用时中位数 ${num(median, 1)} 秒` : "";
+  const durationFor = (rows, label) => {
+    const times = rows.map(row => row.elapsed_s).filter(Number.isFinite).sort((a, b) => a - b);
+    if (!times.length) return "";
+    const mid = Math.floor(times.length / 2);
+    const median = times.length % 2 ? times[mid] : (times[mid - 1] + times[mid]) / 2;
+    return ` · ${label}用时中位数 ${num(median, 1)} 秒`;
+  };
+  const duration = durationFor(trials, "全部") +
+    (trials.length === passed.length ? "" : durationFor(passed, "通过"));
   $("foldStats").textContent = `揉团到整叠 ${passed.length}/${trials.length} · 直接通过 ${passed.length - fixed.length} · 修正通过 ${fixed.length}${duration}`;
-  $("foldStats").title = "本次服务最近 20 条整叠记录中的双臂揉团任务。计时含自动修正和静置验收。再观察 180 个物理步后确认通过，期间重置或移动手臂会中断复查。";
+  $("foldStats").title = "仅统计最近 20 条整叠记录中的双臂揉团任务。计时包含自动修正和静置验收，不含撤手后的 180 步复查。通过用时只统计复查成功的任务。";
   $("foldRows").replaceChildren(...trials.slice().reverse().map(row => {
     const item = document.createElement("div");
     const label = document.createElement("b");
@@ -195,6 +284,7 @@ function showRepair(s, history) {
       row.spread_mm > 0 && `单侧展宽 ${num(row.spread_mm, 1)} mm`,
       row.air_draw_mm > 0 && `悬空展平 ${num(row.air_draw_mm, 1)} mm`,
       Number.isFinite(row.hinge_mm) && `落边前折线高 ${num(row.hinge_mm, 1)} mm`,
+      releaseSummary(row),
     ];
     detail.textContent = [cuff, draw, row.error || [...path, spread, kinds, recoil, ...heights].filter(Boolean).join(" · ")]
       .filter(Boolean).join(" · ");
@@ -205,10 +295,12 @@ function showRepair(s, history) {
 
 window.updateWorkbench = (data) => {
   const s = data.simulation || {};
+  trackFabric(s);
   if (!optionsSynced && data.options?.task_preset) {
     optionsSynced = true;
     $("task").value = data.options.task_preset;
     if (data.options.cloth_asset) $("garment").value = data.options.cloth_asset;
+    $("shirtMaterial").value = data.options.shirt_material || "heavy";
     if (data.options.visual_preset) $("lighting").value = data.options.visual_preset;
     if (typeof data.options.auto_collect === "boolean") $("collect").checked = data.options.auto_collect;
   }
@@ -216,14 +308,16 @@ window.updateWorkbench = (data) => {
     onlinePid = s.pid;
     episodeId = s.last_episode ?? null;
     episodeSeen = true;
-    for (const img of all('.visual img[src^="/stream/"]')) {
-      const url = new URL(img.src);
+    for (const img of all(".visual img[id]")) {
+      const url = new URL(img.src, location.href);
+      if (!url.pathname.startsWith("/stream/")) continue;
       url.searchParams.set("session", String(s.pid));
-      img.src = url.href;
+      img.src = url.pathname + url.search;
     }
     $("task").value = s.task_preset;
     $("lighting").value = s.visual_preset;
     $("garment").value = s.cloth_asset;
+    if (s.fabric && s.cloth_asset === "tshirt_flat") $("shirtMaterial").value = s.fabric.name;
   }
   if (s.ready) $("collect").checked = s.auto_collect;
   $("garment").disabled = $("task").value !== "cloth_folding";
@@ -264,6 +358,8 @@ window.updateWorkbench = (data) => {
   $("reuseSeed").disabled = prep?.seed == null;
   $("dropStatus").hidden = !shirt;
   const lastFold = s.fold_history?.at(-1);
+  $("shirtMaterial").disabled = !shirt || !!s.macro || settling || !!s.recording?.active ||
+    !!s.dataset_saving || lastFold?.post_check === "pending" || ["starting", "stopping"].includes(data.state);
   const origin = s.macro || (lastFold?.seed === prep?.seed ? lastFold?.macro : null);
   const resumed = origin === "auto_unfold_and_fold" || origin === "auto_unfold_flatten";
   const drop = prep?.level === "ARM" ? (resumed ? "从当前状态继续" : "双臂揉团") : prep?.level;
@@ -275,7 +371,11 @@ window.updateWorkbench = (data) => {
   const retry = prep?.regrasp ? "二次抓袖" : "";
   const info = prep ? [source, retry, stage].filter(Boolean).join(" · ") + coverage :
     "平铺后点「双臂揉团并整叠」。翻折时自动调节张力，撤手后复检。";
-  if ($("dropStatus").textContent !== info) $("dropStatus").textContent = info;
+  const fabric = s.ready && shirt && s.fabric;
+  const status = fabric
+    ? `${fabricLabels[fabric.name] ?? fabric.name} ${fabric.thickness_mm} mm · ${fabric.mass_g} g · ${info}`
+    : info;
+  if ($("dropStatus").textContent !== status) $("dropStatus").textContent = status;
   $("reset").textContent = shirt ? "重置 T 恤" : cloth ? "重置衣物" : "重置道具";
   if (shirt) {
     const history = s.fold_history || [];
@@ -358,7 +458,7 @@ window.updateWorkbench = (data) => {
       ((name.startsWith("auto_fold") || isUnfold) !== !!s.cloth);
   }
 };
-for (const id of ["task", "garment"])
+for (const id of ["task", "garment", "shirtMaterial"])
   $(id).onchange = () => {
     $("garment").disabled = $("task").value !== "cloth_folding";
     if (active()) launch(!snapshot.options.headless, true);

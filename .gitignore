@@ -27,6 +27,12 @@ wandb/
 *.npy
 *.npz
 *.parquet
+*.arrow
+*.tfrecord
+*.tfrecords
+*.hdf
+*.bag
+*.mcap
 *.pkl
 *.pt
 *.pth
@@ -35,10 +41,20 @@ wandb/
 *.onnx
 *.mp4
 *.avi
+*.mov
+*.mkv
+*.webm
+*.m4v
+*.wmv
+*.mpg
+*.mpeg
+*.flv
 *.zip
 *.7z
 *.tar
 *.tar.gz
+*.rar
+*.tar.zst
 *.bundle
 
 # Downloaded URDF packages and locally generated assets

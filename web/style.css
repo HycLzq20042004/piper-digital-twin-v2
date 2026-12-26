@@ -482,6 +482,27 @@ progress {
   width: 100%;
   margin-top: 5px;
 }
+#fabricCompare {
+  border-block: 1px solid var(--line);
+  padding: 12px 0;
+  margin: 14px 0;
+  font-size: 12px;
+}
+#fabricCompare .line { flex-wrap: wrap; }
+#fabricCompare table {
+  width: 100%;
+  margin: 8px 0;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+#fabricCompare :is(th, td) { padding: 6px 2px; text-align: inherit; }
+#fabricCompare th:first-child { text-align: left; }
+#fabricCompare thead, #fabricCompare small { color: var(--muted); font-size: 12px; }
+#fabricCompare tbody tr[aria-current="true"] { color: var(--on); background: #78e2bd0c; }
+#fabricCompare p { margin: 5px 0; line-height: 1.5; }
+#fabricCompare summary { cursor: pointer; color: var(--on); padding-top: 8px; }
+#fabricCompare small { display: block; line-height: 1.5; }
 #saved {
   word-break: break-all;
 }

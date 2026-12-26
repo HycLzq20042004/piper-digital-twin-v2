@@ -1,11 +1,38 @@
 """Generate indexed towel / shirt assets and bind the native PhysX 6.2 surface solver."""
 
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 PATH = "/World/Garment"
+
+
+@dataclass(frozen=True)
+class Fabric:
+    thickness_mm: float
+    mass_g: float
+    stretch: float
+    shear: float
+    bend: float
+    rest_mm: float = 1.0
+    contact_mm: float = 3.0
+    elasticity_damping: float = 0.025
+    bend_damping: float = 0.002
+
+
+# Simulation presets for the same cut. Keep the mesh and landmark IDs
+# identical so that paired trials differ only in material properties.
+SHIRT_FABRICS = {
+    "standard": Fabric(1.6, 43, 320, 120, 0.00010),
+    # Keep the heavy knit's bending stiffness, with less mass and bulk.
+    "medium": Fabric(2.2, 56, 398, 147, 0.00045, rest_mm=1.1, contact_mm=3.1,
+                     elasticity_damping=0.031, bend_damping=0.0032),
+    "heavy": Fabric(2.6, 65, 450, 165, 0.00045, rest_mm=1.3, contact_mm=3.3,
+                    elasticity_damping=0.035, bend_damping=0.004),
+}
+TOWEL = Fabric(1.6, 26, 250, 95, 0.000025)
 
 
 def shirt_vertex(i, j):
@@ -163,12 +190,14 @@ def bake():
 
 
 class Cloth:
-    def __init__(self, stage, kind):
+    def __init__(self, stage, kind, shirt_material="standard"):
         from omni.physx.scripts import deformableUtils as deform
         from omni.physx.scripts import physicsUtils
         from pxr import PhysxSchema, UsdPhysics
 
         self.is_shirt = kind == "tshirt_flat"
+        fabric = SHIRT_FABRICS[shirt_material] if self.is_shirt else TOWEL
+        self.fabric = {"name": shirt_material if self.is_shirt else "towel", **asdict(fabric)}
         self.initial, self.faces = geometry(kind)
         prim = stage.DefinePrim(PATH, "Mesh")
         prim.GetReferences().AddReference(str(ROOT / "scenes/cloth_folding_scene.usda"), "/Garments/" + kind)
@@ -184,26 +213,27 @@ class Cloth:
         }.items():
             prim.GetAttribute("physxDeformableBody:" + key).Set(val)
         api = PhysxSchema.PhysxCollisionAPI.Apply(prim)
-        api.CreateRestOffsetAttr(0.001)
-        api.CreateContactOffsetAttr(0.003)
-        UsdPhysics.MassAPI.Apply(prim).CreateMassAttr(0.043 if kind == "tshirt_flat" else 0.026)
+        api.CreateRestOffsetAttr(fabric.rest_mm / 1000)
+        api.CreateContactOffsetAttr(fabric.contact_mm / 1000)
+        UsdPhysics.MassAPI.Apply(prim).CreateMassAttr(fabric.mass_g / 1000)
         mat = "/World/TextilePhysics"
-        deform.add_surface_deformable_material(
+        if not deform.add_surface_deformable_material(
             stage,
             mat,
             dynamic_friction=0.7,
             static_friction=0.9,
-            surface_thickness=0.0016,
+            surface_thickness=fabric.thickness_mm / 1000,
             # Reinforce the knit against diagonal stretch at the underarm.
-            surface_stretch_stiffness=320 if kind == "tshirt_flat" else 250,
-            surface_shear_stiffness=120 if kind == "tshirt_flat" else 95,
-            surface_bend_stiffness=0.00010 if kind == "tshirt_flat" else 0.000025,
-        )
+            surface_stretch_stiffness=fabric.stretch,
+            surface_shear_stiffness=fabric.shear,
+            surface_bend_stiffness=fabric.bend,
+        ):
+            raise RuntimeError("PhysX fabric material could not be applied")
         physicsUtils.add_physics_material_to_prim(stage, prim, mat)
         mp = stage.GetPrimAtPath(mat)
         mp.ApplyAPI("PhysxSurfaceDeformableMaterialAPI")
-        mp.GetAttribute("physxDeformableMaterial:elasticityDamping").Set(0.025)
-        mp.GetAttribute("physxDeformableMaterial:bendDamping").Set(0.002)
+        mp.GetAttribute("physxDeformableMaterial:elasticityDamping").Set(fabric.elasticity_damping)
+        mp.GetAttribute("physxDeformableMaterial:bendDamping").Set(fabric.bend_damping)
         self.corner_ids = [
             int(np.argmin(np.linalg.norm(self.initial[:, :2] - xy, axis=1)))
             for xy in ((0.524, 0.18), (0.524, -0.18), (0.854, 0.18), (0.854, -0.18))

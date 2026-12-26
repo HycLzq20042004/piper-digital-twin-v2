@@ -137,27 +137,24 @@ class Views:
             if bridge.raw.full():
                 return
             group = self.rgb if self.mode == "rgb" else self.depth
-            raw = {k: a.get_data() for k, a in group.items()}
+            raw = {k: a.get_data(do_array_copy=True) for k, a in group.items()}
             if all(isinstance(v, np.ndarray) and v.shape[:2] == (480, 640) for v in raw.values()):
-                # Copy native contiguous RGBA here. Strip alpha in the JPEG worker.
-                pics = {
-                    k: v.copy() if self.mode == "rgb" else v.reshape(480, 640).copy() for k, v in raw.items()
-                }
+                pics = raw if self.mode == "rgb" else {k: v.reshape(480, 640) for k, v in raw.items()}
                 bridge.raw.put_nowait((self.mode, pics))
             return
         image, stream = {}, {}
         for name in self.products:
-            rgb, depth = self.rgb[name].get_data(), self.depth[name].get_data()
+            # Ask Replicator for one owned buffer per channel. The encoder,
+            # pixel controls and recorder share it until their next frame.
+            rgb = self.rgb[name].get_data(do_array_copy=True)
+            depth = self.depth[name].get_data(do_array_copy=True)
             if not all(isinstance(a, np.ndarray) and a.shape[:2] == (480, 640) for a in (rgb, depth)):
                 self.latest = {}
                 self.calibration = {}
                 return
-            # Copy the native buffer before RTX reuses it. The JPEG worker
-            # handles RGBA. Dataset and pixel clients retain RGB-D views.
-            color = rgb.copy()
-            image[name + "_rgb"] = color[..., :3]
-            image[name + "_depth"] = depth.reshape(480, 640).copy()
-            stream[name] = color if self.mode == "rgb" else image[name + "_depth"]
+            image[name + "_rgb"] = rgb[..., :3]
+            image[name + "_depth"] = depth.reshape(480, 640)
+            stream[name] = rgb if self.mode == "rgb" else image[name + "_depth"]
         self.latest = image
         for name, annot in self.params.items():
             data = annot.get_data()

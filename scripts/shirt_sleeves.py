@@ -28,7 +28,16 @@ def sleeve_plan(cloth, pts, table, cy, shoulder_x):
         # another sheet when the underside of the sleeve faces up.
         near = np.linalg.norm(rim[:, None, :2] - pts[None, :, :2], axis=2) < 0.009
         cover = np.where(near, pts[None, :, 2], -np.inf).max(axis=1) - rim[:, 2]
-        cost = abs(rest[ids, 0] - 0.793) + 4 * np.maximum(cover - 0.004, 0)
+        # Preserve lift on a short, rolled seam without pulling its
+        # opposite number across the centreline.
+        contracted = float(np.clip(0.093 - np.ptp(rim[:, 0]), 0, 0.040))
+        # On the thick sleeve a grip near the collar twists a flat armhole
+        # into a ridge, but when the upper rim itself curled under, shift
+        # pick_x upward so the rolled corner lifts off the table cleanly.
+        pick_x = 0.771 if cloth.fabric["name"] == "heavy" else 0.793
+        if cloth.fabric["name"] == "heavy" and contracted > 0.003:
+            pick_x += float(np.clip((contracted - 0.003) * 3.0, 0.0, 0.022))
+        cost = abs(rest[ids, 0] - pick_x) + 4 * np.maximum(cover - 0.004, 0)
         cost += 0.7 * np.maximum(0, 0.155 - sign * (rim[:, 1] - cy))
         vid = int(ids[np.argmin(cost)])
         hints.append(vid)
@@ -38,10 +47,7 @@ def sleeve_plan(cloth, pts, table, cy, shoulder_x):
         y = cy + sign * np.clip(sign * (center[1] - cy) - 0.007, 0.124, 0.177)
         starts.append([x, y])
         heights.append(table + 0.022 + np.clip(pts[vid, 2] - table - 0.003, 0, 0.013))
-        # Preserve lift on a short, rolled seam without pulling its
-        # opposite number across the centreline.
-        contracted = np.clip(0.093 - np.ptp(rim[:, 0]), 0, 0.040)
-        curl.append(float(contracted))
+        curl.append(contracted)
         ref = shoulder_x + rest[vid, 0] - 0.836 - 0.008
         ends.append([ref + np.clip((x - ref) * 0.7, -0.012, 0.012), cy + sign * 0.035])
     return np.array(starts), np.array(ends), np.array(heights), hints, np.array(curl)
@@ -65,33 +71,40 @@ def flatten_sleeves(motion, table):
     pose = motion.tcp_goal.copy()
     pose[:, 2] = table + 0.110
     target = pose[:, 2].copy()
+    heavy = cloth.fabric["name"] == "heavy"
+    min_peak = 0.015 if heavy else 0.016
+    max_peak = 0.038 if heavy else 0.048
     peaks = []
     for i, sign in enumerate((1, -1)):
         sleeve = pts[(cloth.initial[:, 0] > 0.684) & ((pts[:, 1] - cy) * sign > 0.038)]
         if not len(sleeve):
             continue
         peak = sleeve[sleeve[:, 2].argmax()]
-        if not 0.016 < peak[2] - table < 0.048:
+        if not min_peak < peak[2] - table < max_peak:
             continue
         # The contact surface extends beyond the TCP along its bearing.
         direction = peak[:2] - motion.c.ik.bases[i][:2, 3]
         point = peak[:2] - 0.014 * direction / np.linalg.norm(direction)
         pose[i, 0] = np.clip(point[0], 0.665, 0.846)
         pose[i, 1] = cy + sign * np.clip(sign * (point[1] - cy), 0.045, 0.112)
-        target[i] = table + 0.031
+        target[i] = table + (0.029 if heavy else 0.031)
         peaks.append(i)
     if not peaks:
         return
     initial = np.median(pts[cloth.hem, :2], axis=0)
     log = motion.fold_control["cuffs"]
     log["press_sides"] = peaks
-    yield "approach", pose.copy(), 0.004, 0.09
+    yield "approach", pose.copy(), 0.036 if heavy else 0.004, 0.09
+    drift_limit = 0.005 if heavy else 0.003
     for margin in (0.029, 0.014, 0.007, 0.003, 0.0):
         pose[peaks, 2] = target[peaks] + margin
-        yield "tuck", pose.copy(), None, 0.075 if margin else 0.16
+        yield "tuck", pose.copy(), None, 0.075 if margin else (0.20 if heavy else 0.16)
         drift = np.median(cloth.points()[cloth.hem, :2], axis=0) - initial
-        if np.linalg.norm(drift) > 0.003:
+        if np.linalg.norm(drift) > drift_limit:
             break
+    if heavy:
+        pose[:, 2] = np.maximum(pose[:, 2], table + 0.046)
+        yield "retreat", pose.copy(), None, 0.06
     pose[:, 2] = table + 0.110
     yield "retreat", pose.copy(), None, 0.12
     log["pressed"] = cuff_state(cloth, cloth.points(), table)
